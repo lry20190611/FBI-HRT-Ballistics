@@ -46,7 +46,7 @@ int g_uiFriendlyRange = 15;
 float g_uiFriendlyFadeStart = 3.0f;
 float g_uiHitVolume = 1.25f;
 float g_uiHitFadeStart = 8.0f;
-int g_uiHitSoundDelayMs = 50;
+int g_uiHitSoundDelayMs = 25;
 float g_uiEnemyHitRange = 22.0f;
 float g_uiEnemyHitFadeStart = 8.0f;
 float g_uiArmorVolume = 1.0f;
@@ -647,7 +647,7 @@ void AddOptions()
     hitSoundDelay.structSize = sizeof(DK2ML_Option);
     hitSoundDelay.type = DK2ML_OPTION_INT;
     hitSoundDelay.label = "Hit sound delay (ms)";
-    hitSoundDelay.tooltip = "Delay armor/flesh hit feedback so the gunshot starts first (default 50 ms; 0 disables)";
+    hitSoundDelay.tooltip = "Delay armor/flesh hit feedback so the gunshot starts first (default 25 ms; 0 disables)";
     hitSoundDelay.value = &g_uiHitSoundDelayMs;
     hitSoundDelay.min = 0.0f;
     hitSoundDelay.max = 250.0f;

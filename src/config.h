@@ -68,7 +68,7 @@ struct SoundSettings {
     // Friendly/squad hit sounds start fading later than other sounds; still zero at friendlyRange.
     float hitFadeStart = 8.0f;
     // Delay armor/flesh hit feedback slightly so the gunshot starts first and does not mask it.
-    int hitSoundDelayMs = 50;
+    int hitSoundDelayMs = 25;
     // Enemy hit feedback has its own, wider hearing range: full within enemyHitFadeStart, zero at enemyHitRange.
     float enemyHitRange = 22.0f;
     float enemyHitFadeStart = 8.0f;
