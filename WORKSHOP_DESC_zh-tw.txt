@@ -68,4 +68,5 @@ AP 與 JHP 依口徑族拆分；JHP 對屏障較弱，但破壞木門更快。�
 [*][url=https://github.com/gabrweu/doorkickers-modloader]Door Kickers 2 Modloader[/url]
 [*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547]Wall Penetrating[/url]
 [*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717]Triview Assault[/url]
+[*][url=https://github.com/lry20190611/FBI-HRT-Ballistics/tree/main/FBI-HRT-Ballistics]GitHub Repository[/url]
 [/list]
