@@ -2525,7 +2525,10 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         if (distance2 > radius2) {
             continue;
         }
-        PlaySoundEvent(g_config->sounds.nearMiss, p, g_config->sounds.nearMissVolume, g_config->sounds.nearMissRandom);
+        // Whiz feedback is tied to a nearby friendly, so it ignores camera gain; near_miss_volume still lowers it
+        // below the old 1.0 level so it does not mask gunfire.
+        PlaySoundEvent(g_config->sounds.nearMiss, p, g_config->sounds.nearMissVolume, g_config->sounds.nearMissRandom,
+                       true);
         if (g_api) {
             const char* name = g::TemplateName(human);
             static std::atomic<long> playedLogs{0};

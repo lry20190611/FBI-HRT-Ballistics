@@ -62,7 +62,7 @@ Every value is a sound-library ID. FHB's own sounds are declared in `sounds/fhb_
 Other defaults:
 
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
-- `near_miss_volume=0.6` — near-miss whiz volume multiplier; lowered from 1.0 so it does not mask gunshots.
+- `near_miss_volume=0.6` — near-miss whiz volume multiplier; lowered from 1.0 so it does not mask gunshots. Near-miss whiz ignores camera gain (it still follows the friendly-range fade) because it is tied to a nearby friendly.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
 - `hit_volume=1.0` — impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=15`).
