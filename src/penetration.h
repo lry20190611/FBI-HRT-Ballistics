@@ -492,6 +492,38 @@ inline bool IsSoundNearFriendly(const g::Vec3& position, float range)
     return distance < 0.0f || distance <= range; // missing state must never suppress otherwise valid audio.
 }
 
+inline float FriendlyRangeGain(const g::Vec3& position)
+{
+    if (!g_config) {
+        return 1.0f;
+    }
+    const float range = g_config->sounds.friendlyRange;
+    if (!(range > 0.0f)) {
+        return 1.0f; // 0 disables the friendly-range fade
+    }
+    const float distance = NearestFriendlyDistance(position);
+    if (distance < 0.0f || distance <= g_config->sounds.friendlyFadeStart) {
+        return 1.0f;
+    }
+    if (distance >= range) {
+        return 0.0f;
+    }
+    float start = g_config->sounds.friendlyFadeStart;
+    if (start < 0.0f) start = 0.0f;
+    if (start > range) start = range;
+    const float t = (distance - start) / (range - start);
+    const float smooth = t * t * (3.0f - 2.0f * t);
+    const float gain = 1.0f - smooth;
+    if (g_api) {
+        static std::atomic<long> logs{0};
+        if (logs.fetch_add(1) < 12) {
+            g_api->Log("friendly range fade: distance=%.2f start=%.2f range=%.2f gain=%.2f", distance, start, range,
+                       gain);
+        }
+    }
+    return gain;
+}
+
 inline float MaterialVolumeAt(const g::Vec3& position)
 {
     if (!g_config) {
@@ -522,9 +554,8 @@ inline void PlaySoundEvent(const std::string& configured, const g::Vec3& positio
     if (!g_config || !g_config->sounds.enabled || configured.empty()) {
         return;
     }
-    if (!IsSoundNearFriendly(position, g_config->sounds.friendlyRange)) {
-        volume = 0.0f; // out of range: keep the playback request alive, but make its volume zero
-    }
+    // Beyond friendly_range this reaches zero smoothly; the playback request is still issued with gain zero.
+    volume *= FriendlyRangeGain(position);
     if (randomChoice) {
         std::vector<std::string> tokens;
         size_t start = 0;

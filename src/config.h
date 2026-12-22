@@ -65,6 +65,8 @@ struct SoundSettings {
     float nearMissRadius = 1.2f;
     // Only play FHB sounds when the event point is within this distance of a living player-side GOODGUY. 0 disables.
     float friendlyRange = 15.0f;
+    // Volume is full within this distance of the nearest living friendly, then fades smoothly to zero at friendlyRange.
+    float friendlyFadeStart = 3.0f;
     // Near-miss whiz is triggered only by a bullet passing close to a living GOODGUY unless this is disabled.
     bool nearMissFriendlyOnly = true;
     // Pick one comma-separated near_miss entry at random instead of playing all entries together.
@@ -1021,6 +1023,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.friendlyRange = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.friendlyRange < 0.0f) out->sounds.friendlyRange = 0.0f;
                 if (out->sounds.friendlyRange > 200.0f) out->sounds.friendlyRange = 200.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_fade_start")) {
+                out->sounds.friendlyFadeStart = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.friendlyFadeStart < 0.0f) out->sounds.friendlyFadeStart = 0.0f;
+                if (out->sounds.friendlyFadeStart > 200.0f) out->sounds.friendlyFadeStart = 200.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_friendly_only")) {
                 out->sounds.nearMissFriendlyOnly = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_random")) {
