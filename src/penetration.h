@@ -4940,7 +4940,9 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
         }
         // Trigger the actual hit sound here instead of on the penetration trace: ordinary direct hits reach
         // Human_Client::TakeDamage through this damage path, while shield blocks are already voiced by vanilla.
-        if (g_config->sounds.enabled && g::Damage_hitPos.Resolved() && IsHumanEntity(target)) {
+        // Human_Client::TakeDamage can only target a human; an extra type-list lookup here could fail during
+        // client-side damage delivery even though there is no armour result. Trigger by the actual damage event.
+        if (g_config->sounds.enabled && g::Damage_hitPos.Resolved()) {
             bool armorBlocked = false;
             bool playHit = false;
             if (result) {
