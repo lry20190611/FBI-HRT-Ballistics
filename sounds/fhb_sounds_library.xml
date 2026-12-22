@@ -11,9 +11,17 @@
 		<Path name="data/sounds/sfx/fhb/fhb_ricochet_01.wav"/>
 	</Sound>
 
-	<Sound ID="fhb_near_miss" channel="game" preload="true">
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_01.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_02.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_03.wav"/>
+	<Sound ID="fhb_near_miss_supersonic" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss_bullet" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_bullet_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_bullet_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_bullet_03.wav"/>
 	</Sound>
 </Sounds>

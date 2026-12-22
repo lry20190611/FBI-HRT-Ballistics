@@ -2448,9 +2448,22 @@ inline bool IsNearMissCombatant(void* human)
 inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
 {
     if (!shot || !shot->primaryRay || !g_config || !g_config->sounds.enabled ||
-        g_config->sounds.nearMiss.empty() || g_config->sounds.nearMissRadius <= 0.0f ||
+        g_config->sounds.nearMissRadius <= 0.0f ||
         !shot->hasMuzzle || !g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() ||
         !g::Human_humanType.Resolved() || !g::Entity_health.Resolved()) {
+        return;
+    }
+    // Choose the flyby group from the ammunition's own audibleSoundRadius (loaded from equipment XML):
+    // >=15 m uses supersonic_crack, below 15 m uses bullet. Unknown ammo falls back to the quieter bullet group.
+    const char* ammoName = shot->ammo ? g::AmmoName(shot->ammo) : nullptr;
+    const EquipmentSound* ammoSound = EquipmentSoundFor(ammoName);
+    const float audibleRadius = ammoSound ? ammoSound->normal : -1.0f;
+    const bool supersonic = audibleRadius >= 15.0f;
+    const cfg::SoundSettings& soundSettings = g_config->sounds;
+    const std::string& nearMissSound = supersonic
+        ? (soundSettings.nearMissSupersonic.empty() ? soundSettings.nearMiss : soundSettings.nearMissSupersonic)
+        : (soundSettings.nearMissBullet.empty() ? soundSettings.nearMiss : soundSettings.nearMissBullet);
+    if (nearMissSound.empty()) {
         return;
     }
     float pathLength = trace.params.distance;
@@ -2538,14 +2551,14 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         }
         // Whiz feedback is tied to a nearby friendly, so it ignores camera gain; near_miss_volume still lowers it
         // below the old 1.0 level so it does not mask gunfire.
-        PlaySoundEvent(g_config->sounds.nearMiss, p, g_config->sounds.nearMissVolume, g_config->sounds.nearMissRandom,
-                       true);
+        PlaySoundEvent(nearMissSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, true);
         if (g_api) {
             const char* name = g::TemplateName(human);
             static std::atomic<long> playedLogs{0};
             if (playedLogs.fetch_add(1) < 12) {
-                g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m)", name ? name : "?",
-                           std::sqrt(distance2), radius);
+                g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m, group=%s, audibleSoundRadius=%.1f)",
+                           name ? name : "?", std::sqrt(distance2), radius,
+                           supersonic ? "supersonic_crack" : "bullet", audibleRadius);
             }
         }
         ++played;

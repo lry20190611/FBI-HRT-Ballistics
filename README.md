@@ -55,13 +55,15 @@ The in-game **Sound** section provides:
 | body armor blocked | `fhb_armor_hit` |
 | shield blocked | none from FHB (vanilla shield sound only) |
 | ricochet | `fhb_ricochet` |
-| near miss | `fhb_near_miss` (3 variants, one selected per trigger) |
+| near miss (audibleSoundRadius ≥ 15) | `fhb_near_miss_supersonic` (5 variants) |
+| near miss (audibleSoundRadius < 15) | `fhb_near_miss_bullet` (3 variants) |
 
 Every value is a sound-library ID. FHB's own sounds are declared in `sounds/fhb_sounds_library.xml` and stored under `sounds/sfx/fhb/`, following the same `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` layout as the game's `data/sounds/sounds_library.xml`. All custom IDs and filenames use the `fhb_` prefix to avoid collisions with vanilla or other mods. The custom WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
 
 Other defaults:
 
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
+- `near_miss_supersonic=fhb_near_miss_supersonic`, `near_miss_bullet=fhb_near_miss_bullet` — the flyby group is chosen from the ammo template's `audibleSoundRadius`: ≥15 m uses the 5 supersonic_crack variants, <15 m (or unknown) uses the 3 bullet variants.
 - `near_miss_volume=0.6` — near-miss whiz volume multiplier; lowered from 1.0 so it does not mask gunshots. Near-miss whiz ignores camera gain (it still follows the friendly-range fade) because it is tied to a nearby friendly.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.

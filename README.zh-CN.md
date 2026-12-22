@@ -55,13 +55,15 @@
 | 身体护甲格挡 | `fhb_armor_hit` |
 | 盾牌格挡 | FHB 不播放（仅保留原版盾牌声） |
 | 跳弹 | `fhb_ricochet` |
-| 近失弹 | `fhb_near_miss`（3 个变体，每次选一个） |
+| 近失弹（audibleSoundRadius ≥ 15） | `fhb_near_miss_supersonic`（5 个变体） |
+| 近失弹（audibleSoundRadius < 15） | `fhb_near_miss_bullet`（3 个变体） |
 
 每个值都是音效库 ID。FHB 自己的音效声明在 `sounds/fhb_sounds_library.xml`，文件存放在 `sounds/sfx/fhb/`，格式与游戏本体 `data/sounds/sounds_library.xml` 的 `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` 一致。所有自定义 ID 和文件名都带 `fhb_` 前缀，避免与原版或其它模组冲突。自定义 WAV 为标准 16-bit PCM、44.1 kHz 双声道，只含 `fmt` 与 `data` 块，不含会触发游戏报错的 `LIST` 元数据块。
 
 其他默认值：
 
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
+- `near_miss_supersonic=fhb_near_miss_supersonic`、`near_miss_bullet=fhb_near_miss_bullet`：近失弹组按弹药模板的 `audibleSoundRadius` 选择：≥15 米用 5 个 supersonic_crack 变体；<15 米（或未知）用 3 个 bullet 变体。
 - `near_miss_volume=0.6`：近失弹呼啸声的音量倍率，从 1.0 降低以避免盖住枪声。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `armor_volume=1.0`、`human_volume=1.0`：身体护甲格挡声和肉体命中声的独立音量倍率。命中声从真实客户端伤害结果触发（护甲挡住 / 穿透 / 无甲肉体命中），而不是只依赖穿透轨迹。

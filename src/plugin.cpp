@@ -1339,7 +1339,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     }
     if (g_settings.sounds.enabled) {
         api->Log("sounds: enabled=1 hash=%d idValid=%d direct=%d queued=%d registerPath=%d wall=%s wood=%s metal=%s fence=%s "
-                 "thickmetal=%s armorsteel=%s human=%s armor=%s ricochet=%s near_miss=%s radius=%.2f "
+                 "thickmetal=%s armorsteel=%s human=%s armor=%s ricochet=%s near_miss_supersonic=%s near_miss_bullet=%s radius=%.2f "
                  "friendly_range=%.2f friendly_fade_start=%.2f near_miss_friendly_only=%d near_miss_random=%d material_volume=%.2f material_full=%.1f "
                  "material_fade=%.1f material_min=%.2f camera=%d camera_inner=%.2f camera_outer=%.2f camera_min=%.2f camera_hook=%d",
                  g::HashedStringCtor.Resolved() ? 1 : 0, g::SoundIDValid.Resolved() ? 1 : 0,
@@ -1349,7 +1349,8 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
                  g_settings.sounds.fence.c_str(), g_settings.sounds.thickmetal.c_str(),
                  g_settings.sounds.armorsteel.c_str(), g_settings.sounds.human.c_str(),
                  g_settings.sounds.armor.c_str(), g_settings.sounds.ricochet.c_str(),
-                 g_settings.sounds.nearMiss.c_str(), g_settings.sounds.nearMissRadius,
+                 g_settings.sounds.nearMissSupersonic.c_str(), g_settings.sounds.nearMissBullet.c_str(),
+                 g_settings.sounds.nearMissRadius,
                  g_settings.sounds.friendlyRange, g_settings.sounds.friendlyFadeStart,
                  g_settings.sounds.nearMissFriendlyOnly ? 1 : 0,
                  g_settings.sounds.nearMissRandom ? 1 : 0,

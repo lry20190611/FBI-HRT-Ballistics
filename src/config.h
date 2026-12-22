@@ -76,7 +76,9 @@ struct SoundSettings {
     // are lowered so the armor/flesh hit sound remains audible.
     float postHumanMaterialVolume = 0.25f;
     std::string ricochet = "fhb_ricochet";
-    std::string nearMiss = "fhb_near_miss";
+    std::string nearMiss; // legacy fallback only; the two radius-selected groups below are used by default
+    std::string nearMissSupersonic = "fhb_near_miss_supersonic";
+    std::string nearMissBullet = "fhb_near_miss_bullet";
     float nearMissRadius = 1.2f;
     float nearMissVolume = 0.6f;
     // Only play FHB sounds when the event point is within this distance of a living player-side GOODGUY. 0 disables.
@@ -1092,6 +1094,10 @@ inline bool Parse(const std::string& text, Settings* out)
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss") ||
                        Settings::EqualsIgnoreCase(key.c_str(), "whiz")) {
                 out->sounds.nearMiss = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_supersonic")) {
+                out->sounds.nearMissSupersonic = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_bullet")) {
+                out->sounds.nearMissBullet = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_radius")) {
                 out->sounds.nearMissRadius = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.nearMissRadius < 0.1f) out->sounds.nearMissRadius = 0.1f;
