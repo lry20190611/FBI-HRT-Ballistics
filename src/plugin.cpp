@@ -53,7 +53,7 @@ float g_uiArmorVolume = 1.0f;
 float g_uiHumanVolume = 1.0f;
 float g_uiPostHumanMaterialVolume = 0.25f;
 float g_uiMaterialVolume = 0.9f;
-float g_uiCameraMinVolume = 0.10f;
+float g_uiCameraMinVolume = 0.35f;
 bool g_uiCameraAttenuation = true;
 float g_uiNearMissRadius = 1.2f;
 float g_uiNearMissVolume = 0.6f;
@@ -681,7 +681,7 @@ void AddOptions()
     cameraAttenuation.onChange = SaveOptions;
     AddOption(cameraAttenuation);
     addSoundFloat("Camera volume floor (x)",
-                  "Lowest camera-attenuation multiplier for normal sounds; hit sounds ignore camera attenuation (default 0.10x)",
+                  "Lowest camera-attenuation multiplier for normal sounds; hit sounds ignore camera attenuation (default 0.35x)",
                   &g_uiCameraMinVolume, 0.0f, 1.0f, "%.2fx");
 
     DK2ML_Option aiHeader{};

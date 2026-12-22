@@ -97,7 +97,7 @@ struct SoundSettings {
     bool cameraAttenuation = true;
     float cameraInnerRatio = 0.20f;
     float cameraOuterRatio = 1.0f;
-    float cameraMinVolume = 0.10f;
+    float cameraMinVolume = 0.35f;
 };
 
 struct Settings {
