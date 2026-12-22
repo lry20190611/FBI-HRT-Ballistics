@@ -46,6 +46,7 @@ int g_uiFriendlyRange = 15;
 float g_uiFriendlyFadeStart = 3.0f;
 float g_uiHitVolume = 1.25f;
 float g_uiHitFadeStart = 8.0f;
+int g_uiHitSoundDelayMs = 50;
 float g_uiEnemyHitRange = 30.0f;
 float g_uiEnemyHitFadeStart = 12.0f;
 float g_uiArmorVolume = 1.0f;
@@ -96,6 +97,7 @@ void SyncSoundUiFromSettings()
     g_uiFriendlyFadeStart = s.friendlyFadeStart;
     g_uiHitVolume = s.hitVolume;
     g_uiHitFadeStart = s.hitFadeStart;
+    g_uiHitSoundDelayMs = s.hitSoundDelayMs;
     g_uiEnemyHitRange = s.enemyHitRange;
     g_uiEnemyHitFadeStart = s.enemyHitFadeStart;
     g_uiArmorVolume = s.armorVolume;
@@ -132,6 +134,8 @@ void SaveOptions(const DK2ML_Option*, void*)
         g_uiFriendlyFadeStart = std::fmax(0.0f, std::fmin(friendlyRange, g_uiFriendlyFadeStart));
         g_uiHitFadeStart = std::fmax(0.0f, std::fmin(friendlyRange, g_uiHitFadeStart));
         g_uiHitVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiHitVolume));
+        if (g_uiHitSoundDelayMs < 0) g_uiHitSoundDelayMs = 0;
+        if (g_uiHitSoundDelayMs > 250) g_uiHitSoundDelayMs = 250;
         g_uiEnemyHitRange = std::fmax(1.0f, std::fmin(200.0f, g_uiEnemyHitRange));
         g_uiEnemyHitFadeStart = std::fmax(0.0f, std::fmin(g_uiEnemyHitRange, g_uiEnemyHitFadeStart));
         g_uiArmorVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiArmorVolume));
@@ -143,6 +147,7 @@ void SaveOptions(const DK2ML_Option*, void*)
         g_settings.sounds.friendlyFadeStart = g_uiFriendlyFadeStart;
         g_settings.sounds.hitVolume = g_uiHitVolume;
         g_settings.sounds.hitFadeStart = g_uiHitFadeStart;
+        g_settings.sounds.hitSoundDelayMs = g_uiHitSoundDelayMs;
         g_settings.sounds.enemyHitRange = g_uiEnemyHitRange;
         g_settings.sounds.enemyHitFadeStart = g_uiEnemyHitFadeStart;
         g_settings.sounds.armorVolume = g_uiArmorVolume;
@@ -235,6 +240,8 @@ void SaveOptions(const DK2ML_Option*, void*)
     WritePrivateProfileStringW(L"sounds", L"hit_volume", aiValue, g_configFile.c_str());
     swprintf_s(aiValue, L"%.3f", g_settings.sounds.hitFadeStart);
     WritePrivateProfileStringW(L"sounds", L"hit_fade_start", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_settings.sounds.hitSoundDelayMs);
+    WritePrivateProfileStringW(L"sounds", L"hit_sound_delay_ms", aiValue, g_configFile.c_str());
     swprintf_s(aiValue, L"%.3f", g_settings.sounds.enemyHitRange);
     WritePrivateProfileStringW(L"sounds", L"enemy_hit_range", aiValue, g_configFile.c_str());
     swprintf_s(aiValue, L"%.3f", g_settings.sounds.enemyHitFadeStart);
@@ -630,6 +637,17 @@ void AddOptions()
     addSoundFloat("Hit sound volume (x)",
                   "Impact volume multiplier for all friendly and enemy armor/flesh hit sounds (default 1.25x)",
                   &g_uiHitVolume, 0.0f, 2.0f, "%.2fx");
+    DK2ML_Option hitSoundDelay{};
+    hitSoundDelay.structSize = sizeof(DK2ML_Option);
+    hitSoundDelay.type = DK2ML_OPTION_INT;
+    hitSoundDelay.label = "Hit sound delay (ms)";
+    hitSoundDelay.tooltip = "Delay armor/flesh hit feedback so the gunshot starts first (default 50 ms; 0 disables)";
+    hitSoundDelay.value = &g_uiHitSoundDelayMs;
+    hitSoundDelay.min = 0.0f;
+    hitSoundDelay.max = 250.0f;
+    hitSoundDelay.format = "%d ms";
+    hitSoundDelay.onChange = SaveOptions;
+    AddOption(hitSoundDelay);
     addSoundFloat("Friendly hit fade start (m)",
                   "Friendly/squad hit feedback stays at full volume until this distance, then fades to zero at Friendly hearing range (default 8 m)",
                   &g_uiHitFadeStart, 0.0f, 50.0f, "%.1f m");
@@ -1090,6 +1108,7 @@ void OnFrame(const DK2ML_Event* event, void*)
         return;
     }
     pen::SpawnPendingFx();
+    pen::FlushDelayedHitSounds();
 }
 
 cfg::Settings* PluginSettings()

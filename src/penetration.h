@@ -686,6 +686,65 @@ inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position, bool ene
                    HitRangeGain(position, enemyHit));
 }
 
+struct DelayedHitSound {
+    bool armourBlocked = false;
+    bool enemyHit = false;
+    g::Vec3 position{};
+    unsigned long long dueMs = 0;
+};
+inline DelayedHitSound g_delayedHitSounds[64];
+inline int g_delayedHitSoundCount = 0;
+
+inline void QueueHumanSound(bool armourBlocked, const g::Vec3& position, bool enemyHit = false)
+{
+    if (!g_config) {
+        return;
+    }
+    const int delay = g_config->sounds.hitSoundDelayMs;
+    if (delay <= 0) {
+        PlayHumanSound(armourBlocked, position, enemyHit);
+        return;
+    }
+    if (g_delayedHitSoundCount >= 64) {
+        const DelayedHitSound oldest = g_delayedHitSounds[0];
+        PlayHumanSound(oldest.armourBlocked, oldest.position, oldest.enemyHit);
+        for (int i = 1; i < g_delayedHitSoundCount; ++i) {
+            g_delayedHitSounds[i - 1] = g_delayedHitSounds[i];
+        }
+        --g_delayedHitSoundCount;
+    }
+    DelayedHitSound& entry = g_delayedHitSounds[g_delayedHitSoundCount++];
+    entry.armourBlocked = armourBlocked;
+    entry.enemyHit = enemyHit;
+    entry.position = position;
+    entry.dueMs = GetTickCount64() + static_cast<unsigned long long>(delay);
+    if (g_api) {
+        static std::atomic<long> logs{0};
+        if (logs.fetch_add(1) < 16) {
+            g_api->Log("hit sound scheduled: %s%s delay=%dms", armourBlocked ? "armor" : "flesh",
+                       enemyHit ? " ENEMY" : "", delay);
+        }
+    }
+}
+
+inline void FlushDelayedHitSounds()
+{
+    if (g_delayedHitSoundCount <= 0) {
+        return;
+    }
+    const unsigned long long now = GetTickCount64();
+    int kept = 0;
+    for (int i = 0; i < g_delayedHitSoundCount; ++i) {
+        const DelayedHitSound entry = g_delayedHitSounds[i];
+        if (entry.dueMs <= now) {
+            PlayHumanSound(entry.armourBlocked, entry.position, entry.enemyHit);
+        } else {
+            g_delayedHitSounds[kept++] = entry;
+        }
+    }
+    g_delayedHitSoundCount = kept;
+}
+
 inline bool TraceHasHumanBefore(const Trace& trace, int before)
 {
     if (!g_config) {
@@ -5047,7 +5106,7 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                                    result ? (result->limb ? 1 : 0) : -1);
                     }
                 }
-                PlayHumanSound(armorBlocked, point, !selfHit);
+                QueueHumanSound(armorBlocked, point, !selfHit);
             }
         }
     }
@@ -5168,6 +5227,7 @@ inline void ResetAllState()
     g_traceDepth = 0;
     g_probing = 0;
     g_fxCount = 0;
+    g_delayedHitSoundCount = 0;
     g_damageCount = 0;
     for (CoverReaction& reaction : g_coverReactions) {
         reaction = CoverReaction{};

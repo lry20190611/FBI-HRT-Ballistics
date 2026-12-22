@@ -65,6 +65,7 @@ Other defaults:
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
 - `hit_volume=1.25` — extra impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=15`).
+- `hit_sound_delay_ms=50` — hit feedback is queued and played after this short delay so the gunshot starts first and does not mask it; 0 disables the delay.
 - `enemy_hit_range=30.0`, `enemy_hit_fade_start=12.0` — enemy armor/flesh hit feedback has its own wider hearing range: full volume within 12 m of the nearest living friendly, then smoothstep to zero at 30 m. It is independent of the normal 15 m sound range.
 - `post_human_material_volume=0.25` — material sounds (wall/wood/metal etc.) that belong to a shot which already crossed a human body are multiplied by this value, so the earlier armour/flesh hit cue is not masked by the wall behind it.
 - `material_volume=0.9` — base volume of material impacts.
@@ -73,7 +74,7 @@ Other defaults:
 - FHB sound effects play through `SoundManager::Play` immediately, so simultaneous sounds overlap instead of queuing.
 - Attenuation reaches zero at `friendly_range` from the nearest living player-side `GOODGUY`; beyond it sounds are played at volume zero rather than skipped.
 
-The Modloader options screen exposes these sound controls: friendly hearing range, friendly fade start, enemy hit range, enemy hit fade start, hit sound volume, friendly hit fade start, armor hit volume, flesh hit volume, post-human material volume, material impact volume, near-miss radius, camera attenuation and camera volume floor.
+The Modloader options screen exposes these sound controls: friendly hearing range, friendly fade start, enemy hit range, enemy hit fade start, hit sound volume, hit sound delay, friendly hit fade start, armor hit volume, flesh hit volume, post-human material volume, material impact volume, near-miss radius, camera attenuation and camera volume floor.
 
 The bundled WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
 

@@ -67,6 +67,8 @@ struct SoundSettings {
     float hitVolume = 1.25f;
     // Friendly/squad hit sounds start fading later than other sounds; still zero at friendlyRange.
     float hitFadeStart = 8.0f;
+    // Delay armor/flesh hit feedback slightly so the gunshot starts first and does not mask it.
+    int hitSoundDelayMs = 50;
     // Enemy hit feedback has its own, wider hearing range: full within enemyHitFadeStart, zero at enemyHitRange.
     float enemyHitRange = 30.0f;
     float enemyHitFadeStart = 12.0f;
@@ -1040,6 +1042,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.hitFadeStart = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.hitFadeStart < 0.0f) out->sounds.hitFadeStart = 0.0f;
                 if (out->sounds.hitFadeStart > 200.0f) out->sounds.hitFadeStart = 200.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "hit_sound_delay_ms")) {
+                out->sounds.hitSoundDelayMs = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->sounds.hitSoundDelayMs < 0) out->sounds.hitSoundDelayMs = 0;
+                if (out->sounds.hitSoundDelayMs > 250) out->sounds.hitSoundDelayMs = 250;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "enemy_hit_range")) {
                 out->sounds.enemyHitRange = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.enemyHitRange < 1.0f) out->sounds.enemyHitRange = 1.0f;
