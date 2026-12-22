@@ -1851,7 +1851,11 @@ inline ArmorOutcome EvaluateArmor(float thr, float pen, float baseDamage, float 
         if (helmet) {
             scale *= settings.helmetBluntScale;
         }
-        out.bluntDamage = bluntBaseDamage * settings.armorBluntThroughput * scale * (1.0f - ratio);
+        // High-damage / low-penetration rounds still transfer some blunt trauma into even the heaviest
+        // armour: at ratio=1 the throughput keeps armorBluntMinFactor (default 50%) instead of reaching zero.
+        const float minFactor = std::min(1.0f, std::max(0.0f, settings.armorBluntMinFactor));
+        const float armorFactor = 1.0f - ratio * (1.0f - minFactor);
+        out.bluntDamage = bluntBaseDamage * settings.armorBluntThroughput * scale * armorFactor;
     }
     return out;
 }

@@ -181,7 +181,9 @@ struct Settings {
     bool armorUseProtectionArc = true;
     bool armorUseDk2Coverage = true;
     bool armorDamagePenalty = true;
-    float armorBluntThroughput = 0.06f;
+    float armorBluntThroughput = 0.08f;
+    // Fraction of the blunt throughput kept even at a full reference-strength armour threshold.
+    float armorBluntMinFactor = 0.50f;
     bool armorUseAmmoAp = true;
     bool armorFallbackCaliberAp = true;
     float armorDefaultAp = 30.0f;
@@ -905,6 +907,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->armorBluntThroughput = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->armorBluntThroughput < 0.0f) out->armorBluntThroughput = 0.0f;
                 if (out->armorBluntThroughput > 0.30f) out->armorBluntThroughput = 0.30f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "blunt_min_factor")) {
+                out->armorBluntMinFactor = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->armorBluntMinFactor < 0.0f) out->armorBluntMinFactor = 0.0f;
+                if (out->armorBluntMinFactor > 1.0f) out->armorBluntMinFactor = 1.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_reference_max")) {
                 if (Settings::EqualsIgnoreCase(value.c_str(), "auto")) {
                     out->armorReferenceAuto = true;
@@ -1176,6 +1182,7 @@ inline void CopyArmorSettings(const Settings& src, Settings* dst)
     dst->armorUseDk2Coverage = src.armorUseDk2Coverage;
     dst->armorDamagePenalty = src.armorDamagePenalty;
     dst->armorBluntThroughput = src.armorBluntThroughput;
+    dst->armorBluntMinFactor = src.armorBluntMinFactor;
     dst->armorUseAmmoAp = src.armorUseAmmoAp;
     dst->armorFallbackCaliberAp = src.armorFallbackCaliberAp;
     dst->armorDefaultAp = src.armorDefaultAp;
