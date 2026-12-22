@@ -88,7 +88,7 @@ struct SoundSettings {
     std::string nearMissWhiz = "fhb_near_miss_whiz";
     std::string nearMissCrack = "fhb_near_miss_crack";
     float nearMissRadius = 1.2f;
-    float nearMissVolume = 0.9f;
+    float nearMissVolume = 1.0f;
     int nearMissDelayMs = 10;
     // Events farther than this from the nearest living friendly prefer the category's _distant group when it exists.
     float distantSoundDistance = 8.0f;

@@ -56,7 +56,7 @@ float g_uiMaterialVolume = 0.9f;
 float g_uiCameraMinVolume = 0.35f;
 bool g_uiCameraAttenuation = true;
 float g_uiNearMissRadius = 1.2f;
-float g_uiNearMissVolume = 0.9f;
+float g_uiNearMissVolume = 1.0f;
 int g_uiNearMissDelayMs = 10;
 bool g_uiAiCover = true;
 int g_uiAiChance = 50;
@@ -676,7 +676,7 @@ void AddOptions()
     addSoundFloat("Near-miss radius (m)", "How close a bullet path must pass a friendly to trigger the whiz (default 1.2 m)",
                   &g_uiNearMissRadius, 0.1f, 10.0f, "%.1f m");
     addSoundFloat("Near-miss volume (x)",
-                  "Volume multiplier for near-miss whiz sounds; lower it to avoid masking gunfire (default 0.90x)",
+                  "Volume multiplier for near-miss whiz/crack sounds (default 1.00x)",
                   &g_uiNearMissVolume, 0.0f, 2.0f, "%.2fx");
     DK2ML_Option nearMissDelay{};
     nearMissDelay.structSize = sizeof(DK2ML_Option);

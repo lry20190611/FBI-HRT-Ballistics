@@ -65,7 +65,7 @@
 
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
 - `near_miss_whiz=fhb_near_miss_whiz`、`near_miss_crack=fhb_near_miss_crack`：每次近失都播放 whiz 组。弹药模板 `audibleSoundRadius` ≥15 时，先立刻播放 crack，whiz 入队到下一帧；<15（或未知）只播放 whiz。
-- `near_miss_volume=0.9`：近失弹 whiz/crack 音量倍率。`near_miss_delay_ms=10` 会让 whiz 先入队10毫秒再播放；设为0关闭延迟。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
+- `near_miss_volume=1.0`：近失弹 whiz/crack 音量倍率。`near_miss_delay_ms=10` 会让 whiz 先入队10毫秒再播放；设为0关闭延迟。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
 - `distant_sound_distance=8.0`：距最近存活友军超过该距离时，有 `_distant` 组的类别会使用远距离素材；设为0关闭。全部 yx 素材已加载；glass、heavybullet_gen、hel_ric、plastic、soil、water 已在配置/XML 预留但尚未被玩法事件调用。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `armor_volume=1.0`、`human_volume=1.0`：身体护甲格挡声和肉体命中声的独立音量倍率。命中声从真实客户端伤害结果触发（护甲挡住 / 穿透 / 无甲肉体命中），而不是只依赖穿透轨迹。

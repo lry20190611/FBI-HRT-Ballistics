@@ -65,7 +65,7 @@ Other defaults:
 
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
 - `near_miss_whiz=fhb_near_miss_whiz`, `near_miss_crack=fhb_near_miss_crack` — every near miss plays the whiz group. When the ammo template's `audibleSoundRadius` is ≥15, the crack is played immediately first and the whiz is queued for the next frame; <15 (or unknown) plays only the whiz.
-- `near_miss_volume=0.9` — near-miss whiz/crack volume multiplier. `near_miss_delay_ms=10` queues the whiz for 10 ms before playback; 0 disables the delay. Near-miss sounds ignore camera gain (they still follow the friendly-range fade) because they are tied to a nearby friendly.
+- `near_miss_volume=1.0` — near-miss whiz/crack volume multiplier. `near_miss_delay_ms=10` queues the whiz for 10 ms before playback; 0 disables the delay. Near-miss sounds ignore camera gain (they still follow the friendly-range fade) because they are tied to a nearby friendly.
 - `distant_sound_distance=8.0` — impacts farther than this from the nearest living friendly use the `_distant` group when one exists; 0 disables distant selection. All categories are loaded from the yx sound set; glass, heavybullet_gen, hel_ric, plastic, soil and water are reserved in config/XML but not called by gameplay yet.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
