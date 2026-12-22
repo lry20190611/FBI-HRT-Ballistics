@@ -354,6 +354,12 @@ inline int SoundCameraPre(DK2ML_Regs* regs, void*)
     void* camera = dk2ml::Arg<void*>(regs, 2);
     if (camera) {
         g_soundCamera = camera;
+        if (g_api) {
+            static std::atomic<long> captures{0};
+            if (captures.fetch_add(1) < 4) {
+                g_api->Log("sound camera captured: %p", camera);
+            }
+        }
     }
     return DK2ML_CALL_ORIGINAL;
 }
@@ -395,6 +401,13 @@ inline float CameraVolumeGain(const g::Vec3& position)
     }
     SoundViewMetrics view;
     if (!ReadSoundView(&view)) {
+        if (g_api) {
+            static std::atomic<long> unavailable{0};
+            if (unavailable.fetch_add(1) < 8) {
+                g_api->Log("camera gain unavailable: camera=%p frustum=%d", g_soundCamera,
+                           g::CameraComputeFrustumPoints.Resolved() ? 1 : 0);
+            }
+        }
         return 1.0f; // no camera capture yet / unsupported build: preserve the old volume behaviour
     }
     const float nx = (position.x - view.center.x) / view.halfX;
@@ -438,9 +451,17 @@ inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float 
     if (g::SoundPlay.Resolved()) {
         // sPlaybackOptions: delay=0, loop=false, effects on, volume=1, pitch=1, no time offset/effect.
         alignas(8) unsigned char options[32] = {};
-        *reinterpret_cast<float*>(options + 8) = volume * CameraVolumeGain(position);
+        const float finalVolume = volume * CameraVolumeGain(position);
+        *reinterpret_cast<float*>(options + 8) = finalVolume;
         *reinterpret_cast<float*>(options + 12) = 1.0f;
-        g::SoundPlay(&hashed, 0, 0, options, &position);
+        const uint32_t played = g::SoundPlay(&hashed, 0, 0, options, &position);
+        if (g_api) {
+            static std::atomic<long> playLogs{0};
+            if (playLogs.fetch_add(1) < 24) {
+                g_api->Log("sound play: %s volume=%.3f pos=(%.1f,%.1f,%.1f) result=%u", id.c_str(),
+                           finalVolume, position.x, position.y, position.z, played);
+            }
+        }
         return true;
     }
     // Fallback only: QueuePlay serialises when the game already has a queued sound.
@@ -3172,7 +3193,6 @@ inline void Apply(Trace& trace, int* count)
                                           roll, settings);
                         if (!shieldOutcome.penetrated) {
                             // A blocked shot stops at the shield and deals no armour-style blunt damage.
-                            PlayHumanSound(true, hit.position);
                             if ((g_config->debug || g_config->armorDebugLog) && g_api) {
                                 g_api->Log("shield BLOCK: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f",
                                            name ? name : "?", static_cast<float>(shield), ap, ap - shield,
@@ -3198,7 +3218,6 @@ inline void Apply(Trace& trace, int* count)
                         // The shield is penetrated: continue to body/helmet armour for the second calculation.
                     } else if (ap <= static_cast<float>(shield)) {
                         // Remember where the shield was hit: the client damage path checks the line of fire against it.
-                        PlayHumanSound(true, hit.position);
                         RecordShieldHit(hit.entity, hit.position, shot->owner, shield);
                         hit.blocking = true; // the shield ends the line for both count- and blocking-based consumers
                         *count = i + 1; // the shield ends the line: nothing behind it can be hit

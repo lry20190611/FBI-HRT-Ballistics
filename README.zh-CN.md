@@ -52,7 +52,8 @@
 | 木头 | `wood_break` |
 | 金属 / 厚金属 / 装甲钢 | `metal_hit` |
 | 人体命中 | `fhb_flesh_hit` |
-| 护甲或盾牌格挡 | `fhb_armor_hit` |
+| 身体护甲格挡 | `fhb_armor_hit` |
+| 盾牌格挡 | FHB 不播放（仅保留原版盾牌声） |
 | 跳弹 | `fhb_ricochet` |
 | 近失弹 | `fhb_near_miss`（3 个变体，每次选一个） |
 

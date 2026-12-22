@@ -52,7 +52,8 @@ The in-game **Sound** section provides:
 | wood | `wood_break` |
 | metal / thickmetal / armorsteel | `metal_hit` |
 | human hit | `fhb_flesh_hit` |
-| armor or shield blocked | `fhb_armor_hit` |
+| body armor blocked | `fhb_armor_hit` |
+| shield blocked | none from FHB (vanilla shield sound only) |
 | ricochet | `fhb_ricochet` |
 | near miss | `fhb_near_miss` (3 variants, one selected per trigger) |
 
