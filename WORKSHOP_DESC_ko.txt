@@ -68,5 +68,5 @@ Door Kickers 2 1.15(game version 115), dk2ml v2.0.2용.
 [*][url=https://github.com/gabrweu/doorkickers-modloader]Door Kickers 2 Modloader[/url]
 [*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547]Wall Penetrating[/url]
 [*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717]Triview Assault[/url]
-[*][url=https://github.com/lry20190611/FBI-HRT-Ballistics/tree/main/FBI-HRT-Ballistics]GitHub Repository[/url]
+[*][url=https://github.com/lry20190611/FBI-HRT-Ballistics/tree/main/FBI-HRT-Ballistics/src]GitHub Repository[/url]
 [/list]
