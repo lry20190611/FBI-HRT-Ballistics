@@ -63,7 +63,7 @@
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `material_volume=1.0`：材料命中声的基础音量。
-- `camera_attenuation=1`、`camera_inner_ratio=0.20`、`camera_outer_ratio=1.0`、`camera_min_volume=0.10`：当前画面中心附近保持全音量，向视野边缘平滑衰减。视野取自当前 `Camera` 的视锥，所以相机平移和缩放都会影响响度。`friendly_range` 仍是是否能播放的硬门槛；`material_fade_distance=0` 会停用旧的最近友军音量衰减，避免双重衰减。
+- `camera_attenuation=1`、`camera_inner_ratio=0.20`、`camera_outer_ratio=1.0`、`camera_min_volume=0.0`：当前画面中心附近保持全音量，向视野边缘平滑归零。视野取自当前 `Camera` 的视锥，所以相机平移和缩放都会影响响度。超出 `friendly_range` 时不再直接跳过播放，而是照常请求播放但把音量设为 0；`material_fade_distance=0` 会停用旧的最近友军音量衰减，避免双重衰减。
 - FHB 音效通过 `SoundManager::Play` 立即播放，可叠加而不会排队。
 - 触发点距离最近存活玩家方 `GOODGUY` 超过 `friendly_range` 时不播放。
 

@@ -523,7 +523,7 @@ inline void PlaySoundEvent(const std::string& configured, const g::Vec3& positio
         return;
     }
     if (!IsSoundNearFriendly(position, g_config->sounds.friendlyRange)) {
-        return;
+        volume = 0.0f; // out of range: keep the playback request alive, but make its volume zero
     }
     if (randomChoice) {
         std::vector<std::string> tokens;
