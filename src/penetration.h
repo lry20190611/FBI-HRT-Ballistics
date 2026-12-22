@@ -5054,6 +5054,19 @@ inline void TriggerClientHitSound(void* target, void* damage, ArmorClientResult*
     QueueHumanSound(armorBlocked, point, !selfHit);
 }
 
+inline void LogBluntServerDamage(void* target, const ArmorClientResult* result)
+{
+    if (!g_api || !result || !result->active || result->penetrated || result->shield) {
+        return;
+    }
+    static std::atomic<long> logs{0};
+    if (logs.fetch_add(1) < 24) {
+        const char* name = g::TemplateName(target);
+        g_api->Log("armor blunt applied: %s serverBlunt=%.2f (client copy zeroed for visual suppression)",
+                   name ? name : "?", result->damage);
+    }
+}
+
 inline int ClientDamagePre(DK2ML_Regs* regs, void*)
 {
     void* target = dk2ml::Arg<void*>(regs, 0);
@@ -5114,6 +5127,7 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                 // Armour stopped the round: the server already applied the blunt health loss. Zero the client
                 // damage copy unconditionally (it may be 0.2/0.5 here) so the stock client hit effect cannot
                 // spawn blood particles for a non-penetrating blunt hit.
+                LogBluntServerDamage(target, result);
                 g::Damage_damage(damage) = 0.0f;
                 if (g::Damage_critChance.Resolved()) {
                     g::Damage_critChance(damage) = 0.0f;
@@ -5152,6 +5166,7 @@ inline int ClientHitSoundPre(DK2ML_Regs* regs, void*)
         g::Damage_damage.Resolved()) {
         // Triview mode skips ClientDamagePre; suppress the same visual-only blunt copy here, so a blocked body
         // armour hit does not spawn blood particles. Server-side blunt health loss is already applied.
+        LogBluntServerDamage(target, result);
         g::Damage_damage(damage) = 0.0f;
         if (g::Damage_critChance.Resolved()) {
             g::Damage_critChance(damage) = 0.0f;
