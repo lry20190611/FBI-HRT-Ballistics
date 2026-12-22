@@ -5099,7 +5099,10 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                     const char* name = g::TemplateName(target);
                     g_api->Log("client armor PEN: %s damage=%.2f", name ? name : "?", result->damage);
                 }
-            } else if (nativeClientDamage <= 0.0001f) {
+            } else {
+                // Armour stopped the round: the server already applied the blunt health loss. Zero the client
+                // damage copy unconditionally (it may be 0.2/0.5 here) so the stock client hit effect cannot
+                // spawn blood particles for a non-penetrating blunt hit.
                 g::Damage_damage(damage) = 0.0f;
                 if (g::Damage_critChance.Resolved()) {
                     g::Damage_critChance(damage) = 0.0f;
@@ -5134,6 +5137,18 @@ inline int ClientHitSoundPre(DK2ML_Regs* regs, void*)
     }
     ArmorClientResult* result = FindArmorClientResult(target);
     TriggerClientHitSound(target, damage, result);
+    if (result && !result->shield && !result->penetrated && !result->limb && !result->vip &&
+        g::Damage_damage.Resolved()) {
+        // Triview mode skips ClientDamagePre; suppress the same visual-only blunt copy here, so a blocked body
+        // armour hit does not spawn blood particles. Server-side blunt health loss is already applied.
+        g::Damage_damage(damage) = 0.0f;
+        if (g::Damage_critChance.Resolved()) {
+            g::Damage_critChance(damage) = 0.0f;
+        }
+        if (g::Damage_flagCritHit.Resolved()) {
+            g::Damage_flagCritHit(damage) = 0;
+        }
+    }
     if (result) {
         result->consumed = true; // ClientDamagePre is not installed in Triview mode, so consume it here.
     }
