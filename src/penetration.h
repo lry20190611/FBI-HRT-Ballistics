@@ -745,6 +745,61 @@ inline void FlushDelayedHitSounds()
     g_delayedHitSoundCount = kept;
 }
 
+struct DelayedNearMissSound {
+    std::string sound;
+    g::Vec3 position{};
+    float volume = 1.0f;
+    bool randomChoice = false;
+    unsigned long long dueMs = 0;
+};
+inline DelayedNearMissSound g_delayedNearMissSounds[64];
+inline int g_delayedNearMissSoundCount = 0;
+
+inline void QueueNearMissSound(const std::string& sound, const g::Vec3& position, float volume,
+                               bool randomChoice)
+{
+    if (!g_config) {
+        return;
+    }
+    const int delay = g_config->sounds.nearMissDelayMs;
+    if (delay <= 0) {
+        PlaySoundEvent(sound, position, volume, randomChoice, true);
+        return;
+    }
+    if (g_delayedNearMissSoundCount >= 64) {
+        const DelayedNearMissSound oldest = g_delayedNearMissSounds[0];
+        PlaySoundEvent(oldest.sound, oldest.position, oldest.volume, oldest.randomChoice, true);
+        for (int i = 1; i < g_delayedNearMissSoundCount; ++i) {
+            g_delayedNearMissSounds[i - 1] = g_delayedNearMissSounds[i];
+        }
+        --g_delayedNearMissSoundCount;
+    }
+    DelayedNearMissSound& entry = g_delayedNearMissSounds[g_delayedNearMissSoundCount++];
+    entry.sound = sound;
+    entry.position = position;
+    entry.volume = volume;
+    entry.randomChoice = randomChoice;
+    entry.dueMs = GetTickCount64() + static_cast<unsigned long long>(delay);
+}
+
+inline void FlushDelayedNearMissSounds()
+{
+    if (g_delayedNearMissSoundCount <= 0) {
+        return;
+    }
+    const unsigned long long now = GetTickCount64();
+    int kept = 0;
+    for (int i = 0; i < g_delayedNearMissSoundCount; ++i) {
+        const DelayedNearMissSound entry = g_delayedNearMissSounds[i];
+        if (entry.dueMs <= now) {
+            PlaySoundEvent(entry.sound, entry.position, entry.volume, entry.randomChoice, true);
+        } else {
+            g_delayedNearMissSounds[kept++] = entry;
+        }
+    }
+    g_delayedNearMissSoundCount = kept;
+}
+
 inline bool TraceHasHumanBefore(const Trace& trace, int before)
 {
     if (!g_config) {
@@ -2551,7 +2606,7 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         }
         // Whiz feedback is tied to a nearby friendly, so it ignores camera gain; near_miss_volume still lowers it
         // below the old 1.0 level so it does not mask gunfire.
-        PlaySoundEvent(nearMissSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, true);
+        QueueNearMissSound(nearMissSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom);
         if (g_api) {
             const char* name = g::TemplateName(human);
             static std::atomic<long> playedLogs{0};
@@ -5363,6 +5418,7 @@ inline void ResetAllState()
     g_probing = 0;
     g_fxCount = 0;
     g_delayedHitSoundCount = 0;
+    g_delayedNearMissSoundCount = 0;
     g_damageCount = 0;
     for (CoverReaction& reaction : g_coverReactions) {
         reaction = CoverReaction{};
