@@ -1214,11 +1214,17 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     if (hooks && g_settings.hookDamage) {
         hooks = dk2ml::Hook(api, g::TakeDamage, pen::DamagePre);
         // The client damage path is where the game walks a shot through the people it hit; a shield carrier must
-        // also protect whoever stands behind it. Triview takes over that path, so it is not hooked in compat mode.
-    if (hooks && !triview && g::ClientTakeDamage.Resolved() &&
-        !dk2ml::Hook(api, g::ClientTakeDamage, pen::ClientDamagePre)) {
-        api->Log("could not hook the client damage path; shield carriers will not cover the target behind");
-    }
+        // also protect whoever stands behind it. In Triview compatibility mode only install the read-only sound
+        // callback: it reads the existing damage/hit-position and never changes Triview's damage or shot flow.
+        if (hooks && g::ClientTakeDamage.Resolved()) {
+            const bool clientHook = triview
+                ? dk2ml::Hook(api, g::ClientTakeDamage, pen::ClientHitSoundPre)
+                : dk2ml::Hook(api, g::ClientTakeDamage, pen::ClientDamagePre);
+            if (!clientHook) {
+                api->Log(triview ? "could not hook the client damage path for Triview hit sounds"
+                                  : "could not hook the client damage path; shield carriers will not cover the target behind");
+            }
+        }
     if (hooks && g_settings.armorEnabled) {
         if (!g::EntityTakeDamage.Resolved() ||
             !dk2ml::Hook(api, g::EntityTakeDamage, pen::EntityDamagePre)) {
@@ -1279,15 +1285,11 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         api->Log("friendly fire: off");
     }
 
-    // The frame event is only needed for the penetration effects. Without it the plugin touches nothing per frame,
-    // which is the first thing to switch off when the game stops accepting input after an in-game restart.
-    if (g_settings.effects) {
-        if (!dk2ml::On(api, DK2ML_EVENT_FRAME, OnFrame)) {
-            api->Log("could not subscribe to the frame event (penetration effects need it)");
-            return 6;
-        }
-    } else {
-        api->Log("frame callback not installed (effects=0)");
+    // Hit feedback is queued for a short delay and flushed from the frame event, so the frame callback is needed
+    // even when visual penetration effects are disabled. In safe mode this code is never reached.
+    if (!dk2ml::On(api, DK2ML_EVENT_FRAME, OnFrame)) {
+        api->Log("could not subscribe to the frame event (penetration effects and delayed hit sounds need it)");
+        return 6;
     }
     if (!dk2ml::On(api, DK2ML_EVENT_MAP_LOADED, OnMapLoaded) ||
         !dk2ml::On(api, DK2ML_EVENT_GUI_LOADED, OnGuiLoaded)) {

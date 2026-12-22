@@ -4995,6 +4995,51 @@ inline void EntityDamagePost(DK2ML_Regs* regs, void*)
     g_armorHealthProbe = ArmorHealthProbe{};
 }
 
+inline void TriggerClientHitSound(void* target, void* damage, ArmorClientResult* result)
+{
+    if (!g_config || !g_config->sounds.enabled || !g::Damage_hitPos.Resolved()) {
+        return;
+    }
+    bool armorBlocked = false;
+    bool playHit = false;
+    if (result) {
+        if (result->shield) {
+            playHit = false; // vanilla shield impact stays native
+        } else if (result->penetrated || result->limb || result->vip) {
+            playHit = true; // passed the armour / hit flesh
+        } else {
+            playHit = true;
+            armorBlocked = true; // body armour stopped the round
+        }
+    } else {
+        playHit = true; // no armour result: unarmoured body hit
+    }
+    if (!playHit) {
+        return;
+    }
+    const g::Vec3 point = g::Damage_hitPos(damage);
+    bool selfHit = false;
+    if (g::Entity_id.Resolved() && g::g_pGameServer.Resolved() && g::GetHumanEntity.Resolved() &&
+        g::Human_humanType.Resolved()) {
+        void* server = *g::g_pGameServer;
+        void* serverHuman = server ? g::GetHumanEntity(server, g::Entity_id(target)) : nullptr;
+        selfHit = serverHuman && g::Human_humanType(serverHuman) == 0;
+    }
+    if (g_api) {
+        static std::atomic<long> hitSoundLogs{0};
+        if (hitSoundLogs.fetch_add(1) < 24) {
+            const char* name = g::TemplateName(target);
+            g_api->Log("hit sound trigger: %s%s target=%s result=%p penetrated=%d shield=%d limb=%d",
+                       armorBlocked ? "armor" : "flesh", selfHit ? " SELF" : "",
+                       name ? name : "?", result,
+                       result ? (result->penetrated ? 1 : 0) : -1,
+                       result ? (result->shield ? 1 : 0) : -1,
+                       result ? (result->limb ? 1 : 0) : -1);
+        }
+    }
+    QueueHumanSound(armorBlocked, point, !selfHit);
+}
+
 inline int ClientDamagePre(DK2ML_Regs* regs, void*)
 {
     void* target = dk2ml::Arg<void*>(regs, 0);
@@ -5063,52 +5108,31 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                     const char* name = g::TemplateName(target);
                     g_api->Log("armor blunt: suppressed client hit effects for %s", name ? name : "?");
                 }
-            }
+        }
         result->consumed = true;
         }
-        // Trigger the actual hit sound here instead of on the penetration trace: ordinary direct hits reach
-        // Human_Client::TakeDamage through this damage path, while shield blocks are already voiced by vanilla.
-        // Human_Client::TakeDamage can only target a human; an extra type-list lookup here could fail during
-        // client-side damage delivery even though there is no armour result. Trigger by the actual damage event.
-        if (g_config->sounds.enabled && g::Damage_hitPos.Resolved()) {
-            bool armorBlocked = false;
-            bool playHit = false;
-            if (result) {
-                if (result->shield) {
-                    playHit = false; // vanilla shield impact stays native
-                } else if (result->penetrated || result->limb || result->vip) {
-                    playHit = true; // passed the armour / hit flesh
-                } else {
-                    playHit = true;
-                    armorBlocked = true; // body armour stopped the round
-                }
-            } else {
-                playHit = true; // no armour result: unarmoured body hit
-            }
-            if (playHit) {
-                const g::Vec3 point = g::Damage_hitPos(damage);
-                bool selfHit = false;
-                if (g::Entity_id.Resolved() && g::g_pGameServer.Resolved() && g::GetHumanEntity.Resolved() &&
-                    g::Human_humanType.Resolved()) {
-                    void* server = *g::g_pGameServer;
-                    void* serverHuman = server ? g::GetHumanEntity(server, g::Entity_id(target)) : nullptr;
-                    selfHit = serverHuman && g::Human_humanType(serverHuman) == 0;
-                }
-                if (g_api) {
-                    static std::atomic<long> hitSoundLogs{0};
-                    if (hitSoundLogs.fetch_add(1) < 24) {
-                        const char* name = g::TemplateName(target);
-                        g_api->Log("hit sound trigger: %s%s target=%s result=%p penetrated=%d shield=%d limb=%d",
-                                   armorBlocked ? "armor" : "flesh", selfHit ? " SELF" : "",
-                                   name ? name : "?", result,
-                                   result ? (result->penetrated ? 1 : 0) : -1,
-                                   result ? (result->shield ? 1 : 0) : -1,
-                                   result ? (result->limb ? 1 : 0) : -1);
-                    }
-                }
-                QueueHumanSound(armorBlocked, point, !selfHit);
-            }
-        }
+        TriggerClientHitSound(target, damage, result);
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+// Triview Assault replaces Human_Client's damage flow, so FHB skips ClientDamagePre there to avoid changing its
+// damage. This read-only hook only reads the existing damage/hit position and queues the same hit feedback sound.
+inline int ClientHitSoundPre(DK2ML_Regs* regs, void*)
+{
+    if (!g_config || !g_config->sounds.enabled) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* target = dk2ml::Arg<void*>(regs, 0);
+    void* damage = dk2ml::Arg<void*>(regs, 1);
+    if (!target || !damage || !g::Damage_type.Resolved() ||
+        g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get())) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    ArmorClientResult* result = FindArmorClientResult(target);
+    TriggerClientHitSound(target, damage, result);
+    if (result) {
+        result->consumed = true; // ClientDamagePre is not installed in Triview mode, so consume it here.
     }
     return DK2ML_CALL_ORIGINAL;
 }

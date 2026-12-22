@@ -124,6 +124,7 @@ cmake --build ..\..\_fhb_build
 
 - Per-caliber wall and wooden-door chances based on [Wall Penetrating](https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547).
 - Compatibility target: [Triview Assault](https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717).
+- With Triview Assault loaded, FHB keeps its surface penetration and sound system; armor/flesh hit feedback uses a read-only `Human_Client::TakeDamage` listener so it does not modify Triview's damage flow. FHB's sounds use its own `fhb_` XML IDs and never share Triview's sound entries.
 - [Door Kickers 2 Modloader](https://github.com/gabrweu/doorkickers-modloader).
 - Plugin, configuration generator, and editor developed with DeepSeek Harness.
 

@@ -124,6 +124,7 @@ cmake --build ..\..\_fhb_build
 
 - 各口径对墙体和木门的概率数据参考 [Wall Penetrating](https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547)。
 - 兼容目标：[Triview Assault](https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717)。
+- 加载 Triview Assault 时，FHB 保留表面穿透与声音系统；护甲/肉体命中提示通过只读的 `Human_Client::TakeDamage` 监听触发，不修改 Triview 的伤害流程。FHB 音效使用自己的 `fhb_` XML ID，不与 Triview 的音效条目共用。
 - [Door Kickers 2 Modloader](https://github.com/gabrweu/doorkickers-modloader)。
 - 插件、配置生成器与编辑器使用 DeepSeek Harness 开发。
 
