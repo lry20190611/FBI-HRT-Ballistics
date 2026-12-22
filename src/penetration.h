@@ -1859,7 +1859,10 @@ inline ArmorOutcome EvaluateArmor(float thr, float pen, float baseDamage, float 
             ? std::min(1.0f, std::max(0.0f, settings.armorBluntMinFactor))
             : 0.0f;
         const float armorFactor = std::max(0.0f, 1.0f - ratio * (1.0f - minFactor));
-        out.bluntDamage = bluntBaseDamage * settings.armorBluntThroughput * scale * armorFactor;
+        // Lower effective armour penetration against the same threshold also means less blunt energy reaches
+        // the body (30 AP vs 70 armour is much less blunt than 50 AP vs 60 armour).
+        const float penRatio = thr > 0.0f ? std::min(1.0f, std::max(0.0f, pen / thr)) : 1.0f;
+        out.bluntDamage = bluntBaseDamage * settings.armorBluntThroughput * scale * armorFactor * penRatio;
     }
     return out;
 }
