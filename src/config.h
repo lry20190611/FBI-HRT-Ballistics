@@ -58,10 +58,10 @@ struct SoundSettings {
     std::string fence = "wall_break";
     std::string thickmetal = "metal_hit";
     std::string armorsteel = "metal_hit";
-    std::string human = "melee_hit";
-    std::string armor = "metal_hit";
-    std::string ricochet = "mod:sounds/ricochet_01.wav";
-    std::string nearMiss = "mod:sounds/near_miss_01.wav,mod:sounds/near_miss_02.wav,mod:sounds/near_miss_03.wav";
+    std::string human = "fhb_flesh_hit";
+    std::string armor = "fhb_armor_hit";
+    std::string ricochet = "fhb_ricochet";
+    std::string nearMiss = "fhb_near_miss";
     float nearMissRadius = 1.2f;
     // Only play FHB sounds when the event point is within this distance of a living player-side GOODGUY. 0 disables.
     float friendlyRange = 15.0f;

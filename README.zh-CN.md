@@ -51,12 +51,12 @@
 | 墙 / 围栏 | `wall_break` |
 | 木头 | `wood_break` |
 | 金属 / 厚金属 / 装甲钢 | `metal_hit` |
-| 人体命中 | `melee_hit` |
-| 护甲或盾牌格挡 | `metal_hit` |
-| 跳弹 | `mod:sounds/ricochet_01.wav` |
-| 近失弹 | `mod:sounds/near_miss_01.wav`、`near_miss_02.wav`、`near_miss_03.wav`，每次随机一个 |
+| 人体命中 | `fhb_flesh_hit` |
+| 护甲或盾牌格挡 | `fhb_armor_hit` |
+| 跳弹 | `fhb_ricochet` |
+| 近失弹 | `fhb_near_miss`（3 个变体，每次选一个） |
 
-每个值可以是游戏音效库 ID（例如 `wall_break`）、游戏目录相对 `.wav`/`.ogg` 路径，或以 `mod:` 开头、从当前模组目录解析的路径。普通事件用逗号分隔的多个条目会同时播放；`near_miss_random=1` 表示近失弹随机选一个条目。
+每个值都是音效库 ID。FHB 自己的音效声明在 `sounds/fhb_sounds_library.xml`，文件存放在 `sounds/sfx/fhb/`，格式与游戏本体 `data/sounds/sounds_library.xml` 的 `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` 一致。所有自定义 ID 和文件名都带 `fhb_` 前缀，避免与原版或其它模组冲突。自定义 WAV 为标准 16-bit PCM、44.1 kHz 双声道，只含 `fmt` 与 `data` 块，不含会触发游戏报错的 `LIST` 元数据块。
 
 其他默认值：
 

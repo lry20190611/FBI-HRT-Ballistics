@@ -1,0 +1,19 @@
+<Sounds>
+	<Sound ID="fhb_armor_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_armor_hit_01.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_flesh_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_flesh_hit_01.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_ricochet" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_01.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_03.wav"/>
+	</Sound>
+</Sounds>

@@ -51,12 +51,12 @@ The in-game **Sound** section provides:
 | wall / fence | `wall_break` |
 | wood | `wood_break` |
 | metal / thickmetal / armorsteel | `metal_hit` |
-| human hit | `melee_hit` |
-| armor or shield blocked | `metal_hit` |
-| ricochet | `mod:sounds/ricochet_01.wav` |
-| near miss | `mod:sounds/near_miss_01.wav`, `near_miss_02.wav`, `near_miss_03.wav` (random, one per trigger) |
+| human hit | `fhb_flesh_hit` |
+| armor or shield blocked | `fhb_armor_hit` |
+| ricochet | `fhb_ricochet` |
+| near miss | `fhb_near_miss` (3 variants, one selected per trigger) |
 
-Each value can be a game sound-library ID such as `wall_break`, a game-relative `.wav`/`.ogg` path, or a mod-relative path beginning with `mod:` (resolved from the loaded mod folder). Multiple comma-separated entries for an event normally play together; `near_miss_random=1` makes near-miss pick one entry at random.
+Every value is a sound-library ID. FHB's own sounds are declared in `sounds/fhb_sounds_library.xml` and stored under `sounds/sfx/fhb/`, following the same `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` layout as the game's `data/sounds/sounds_library.xml`. All custom IDs and filenames use the `fhb_` prefix to avoid collisions with vanilla or other mods. The custom WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
 
 Other defaults:
 
