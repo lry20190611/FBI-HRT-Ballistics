@@ -62,6 +62,12 @@ struct SoundSettings {
     std::string armor = "fhb_armor_hit";
     float humanVolume = 1.0f;
     float armorVolume = 1.0f;
+    // Player-side GOODGUY hits get a dedicated louder, camera-attenuation-independent cue so gunfire and other
+    // impacts do not mask the fact that a squad member was hit.
+    float selfHitVolume = 1.25f;
+    // Material impacts (wall/wood/metal/...) that happen after the same bullet has already crossed a human body
+    // are lowered so the armor/flesh hit sound remains audible.
+    float postHumanMaterialVolume = 0.25f;
     std::string ricochet = "fhb_ricochet";
     std::string nearMiss = "fhb_near_miss";
     float nearMissRadius = 1.2f;
@@ -1020,6 +1026,14 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.armorVolume = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.armorVolume < 0.0f) out->sounds.armorVolume = 0.0f;
                 if (out->sounds.armorVolume > 2.0f) out->sounds.armorVolume = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "self_hit_volume")) {
+                out->sounds.selfHitVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.selfHitVolume < 0.0f) out->sounds.selfHitVolume = 0.0f;
+                if (out->sounds.selfHitVolume > 2.0f) out->sounds.selfHitVolume = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "post_human_material_volume")) {
+                out->sounds.postHumanMaterialVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.postHumanMaterialVolume < 0.0f) out->sounds.postHumanMaterialVolume = 0.0f;
+                if (out->sounds.postHumanMaterialVolume > 2.0f) out->sounds.postHumanMaterialVolume = 2.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet")) {
                 out->sounds.ricochet = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss") ||

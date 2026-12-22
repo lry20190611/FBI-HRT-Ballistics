@@ -149,6 +149,7 @@ struct Shot {
     int pendingVipCount = 0;
     int caliber = 0;
     int humanRoll = -1; // -1: no opinion; 0: blocked; 1: the game pierced the first human
+    bool passedHumanForSound = false; // earlier ray pass(es) of this shot went through a human body
     void* ammo = nullptr;
     bool overpenSaved = false;
     unsigned char overpenOld = 0;
@@ -394,9 +395,9 @@ inline bool ReadSoundView(SoundViewMetrics* out)
     return true;
 }
 
-inline float CameraVolumeGain(const g::Vec3& position)
+inline float CameraVolumeGain(const g::Vec3& position, bool ignoreAttenuation = false)
 {
-    if (!g_config || !g_config->sounds.cameraAttenuation) {
+    if (ignoreAttenuation || !g_config || !g_config->sounds.cameraAttenuation) {
         return 1.0f;
     }
     SoundViewMetrics view;
@@ -436,7 +437,8 @@ inline float CameraVolumeGain(const g::Vec3& position)
     return gain;
 }
 
-inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float volume = 1.0f)
+inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float volume = 1.0f,
+                          bool ignoreCamera = false)
 {
     if (id.empty() || !g::HashedStringCtor.Resolved() ||
         (!g::SoundPlay.Resolved() && !g::SoundQueuePlay.Resolved())) {
@@ -451,7 +453,7 @@ inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float 
     if (g::SoundPlay.Resolved()) {
         // sPlaybackOptions: delay=0, loop=false, effects on, volume=1, pitch=1, no time offset/effect.
         alignas(8) unsigned char options[32] = {};
-        const float finalVolume = volume * CameraVolumeGain(position);
+        const float finalVolume = volume * (ignoreCamera ? 1.0f : CameraVolumeGain(position));
         *reinterpret_cast<float*>(options + 8) = finalVolume;
         *reinterpret_cast<float*>(options + 12) = 1.0f;
         const uint32_t played = g::SoundPlay(&hashed, 0, 0, options, &position);
@@ -570,7 +572,7 @@ inline float MaterialVolumeAt(const g::Vec3& position)
 inline uint32_t NextRandom();
 
 inline void PlaySoundEvent(const std::string& configured, const g::Vec3& position, float volume = 1.0f,
-                           bool randomChoice = false)
+                           bool randomChoice = false, bool ignoreCamera = false)
 {
     if (!g_config || !g_config->sounds.enabled || configured.empty()) {
         return;
@@ -594,7 +596,7 @@ inline void PlaySoundEvent(const std::string& configured, const g::Vec3& positio
         }
         if (!tokens.empty()) {
             const size_t pick = static_cast<size_t>(NextRandom() % static_cast<uint32_t>(tokens.size()));
-            PlaySoundById(ResolveSoundToken(tokens[pick]), position, volume);
+            PlaySoundById(ResolveSoundToken(tokens[pick]), position, volume, ignoreCamera);
         }
         return;
     }
@@ -604,7 +606,7 @@ inline void PlaySoundEvent(const std::string& configured, const g::Vec3& positio
         const std::string token =
             cfg::Trim(configured.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
         if (!token.empty()) {
-            PlaySoundById(ResolveSoundToken(token), position, volume);
+            PlaySoundById(ResolveSoundToken(token), position, volume, ignoreCamera);
         }
         if (comma == std::string::npos) {
             break;
@@ -613,13 +615,23 @@ inline void PlaySoundEvent(const std::string& configured, const g::Vec3& positio
     }
 }
 
-inline void PlayMaterialSound(int material, const g::Vec3& position)
+inline void PlayMaterialSound(int material, const g::Vec3& position, bool afterHuman = false)
 {
     if (!g_config || !g_config->sounds.enabled) {
         return;
     }
     const cfg::SoundSettings& s = g_config->sounds;
-    const float volume = MaterialVolumeAt(position);
+    float volume = MaterialVolumeAt(position);
+    if (afterHuman) {
+        const float scale = std::fmax(0.0f, std::fmin(2.0f, s.postHumanMaterialVolume));
+        volume *= scale;
+        if (g_api) {
+            static std::atomic<long> logs{0};
+            if (logs.fetch_add(1) < 16) {
+                g_api->Log("post-human material sound: material=%d scale=%.2f final=%.3f", material, scale, volume);
+            }
+        }
+    }
     switch (material) {
     case cfg::MAT_WALL: PlaySoundEvent(s.wall, position, volume); break;
     case cfg::MAT_WOOD: PlaySoundEvent(s.wood, position, volume); break;
@@ -631,13 +643,37 @@ inline void PlayMaterialSound(int material, const g::Vec3& position)
     }
 }
 
-inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position)
+inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position, bool selfHit = false)
 {
     if (!g_config || !g_config->sounds.enabled) {
         return;
     }
     const cfg::SoundSettings& s = g_config->sounds;
-    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, armourBlocked ? s.armorVolume : s.humanVolume);
+    float volume = armourBlocked ? s.armorVolume : s.humanVolume;
+    if (selfHit) {
+        volume *= std::fmax(0.0f, std::fmin(2.0f, s.selfHitVolume));
+    }
+    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, volume, false, selfHit);
+}
+
+inline bool TraceHasHumanBefore(const Trace& trace, int before)
+{
+    if (!g_config) {
+        return false;
+    }
+    if (before > trace.capacity) {
+        before = trace.capacity;
+    }
+    for (int i = 0; i < before; ++i) {
+        if (!trace.out[i].entity) {
+            continue;
+        }
+        const char* name = g::TemplateName(trace.out[i].entity);
+        if (name && g_config->SurfaceMaterial(name) == cfg::MAT_HUMAN) {
+            return true;
+        }
+    }
+    return false;
 }
 
 inline uint32_t g_seed = 0;
@@ -2787,6 +2823,8 @@ inline void Apply(Trace& trace, int* count)
             TraceReport(trace, *count, "no blocking hit");
             break;
         }
+        // A wall/object behind a body is secondary feedback: lower it so the flesh/armor hit cue stays audible.
+        const bool afterHuman = shot->passedHumanForSound || TraceHasHumanBefore(trace, index);
         void* surface = trace.out[index].entity;
         if (!surface) {
             break;
@@ -3088,7 +3126,7 @@ inline void Apply(Trace& trace, int* count)
         if (chance <= 0) {
             // A blocked hit still shows the impact: the round struck the surface and stopped.
             PushFx(material, trace.out[index].position, trace.out[index].normal);
-            PlayMaterialSound(material, trace.out[index].position);
+            PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance is 0 for this caliber");
             break;
         }
@@ -3097,7 +3135,7 @@ inline void Apply(Trace& trace, int* count)
             Debug("blocked by %s (stage %d, %d%%)", name ? name : "?", depth + 1, chance);
             // The round stopped on the surface: play the material's impact so a blocked hit is visible.
             PushFx(material, trace.out[index].position, trace.out[index].normal);
-            PlayMaterialSound(material, trace.out[index].position);
+            PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance roll failed");
             *count = index + 1; // nothing behind the surface is reachable any more
             break;
@@ -3125,7 +3163,7 @@ inline void Apply(Trace& trace, int* count)
         PushFx(material, g::Vec3{exit.x + direction.x * 0.025f, exit.y + direction.y * 0.025f,
                                  exit.z + direction.z * 0.025f},
                direction);
-        PlayMaterialSound(material, entryPoint);
+        PlayMaterialSound(material, entryPoint, afterHuman);
         ++shot->obstacles;
         g_passed.fetch_add(1);
         if (g_seenCross.fetch_add(1) == 0) {
@@ -3276,6 +3314,7 @@ inline void Apply(Trace& trace, int* count)
             if (mode == 2) {
                 hit.blocking = false; // let the shot continue past it
             }
+            shot->passedHumanForSound = true;
             bodyHits[bodyCount++] = i;
         }
 
@@ -4959,18 +4998,26 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
             }
             if (playHit) {
                 const g::Vec3 point = g::Damage_hitPos(damage);
+                bool selfHit = false;
+                if (g::Entity_id.Resolved() && g::g_pGameServer.Resolved() && g::GetHumanEntity.Resolved() &&
+                    g::Human_humanType.Resolved()) {
+                    void* server = *g::g_pGameServer;
+                    void* serverHuman = server ? g::GetHumanEntity(server, g::Entity_id(target)) : nullptr;
+                    selfHit = serverHuman && g::Human_humanType(serverHuman) == 0;
+                }
                 if (g_api) {
                     static std::atomic<long> hitSoundLogs{0};
                     if (hitSoundLogs.fetch_add(1) < 24) {
                         const char* name = g::TemplateName(target);
-                        g_api->Log("hit sound trigger: %s target=%s result=%p penetrated=%d shield=%d limb=%d",
-                                   armorBlocked ? "armor" : "flesh", name ? name : "?", result,
+                        g_api->Log("hit sound trigger: %s%s target=%s result=%p penetrated=%d shield=%d limb=%d",
+                                   armorBlocked ? "armor" : "flesh", selfHit ? " SELF" : "",
+                                   name ? name : "?", result,
                                    result ? (result->penetrated ? 1 : 0) : -1,
                                    result ? (result->shield ? 1 : 0) : -1,
                                    result ? (result->limb ? 1 : 0) : -1);
                     }
                 }
-                PlayHumanSound(armorBlocked, point);
+                PlayHumanSound(armorBlocked, point, selfHit);
             }
         }
     }
