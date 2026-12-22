@@ -65,7 +65,7 @@ Other defaults:
 - `near_miss_volume=0.6` — near-miss whiz volume multiplier; lowered from 1.0 so it does not mask gunshots.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
-- `hit_volume=1.25` — extra impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=15`).
+- `hit_volume=1.0` — impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=15`).
 - `hit_sound_delay_ms=25` — hit feedback is queued and played after this short delay so the gunshot starts first and does not mask it; 0 disables the delay.
 - `enemy_hit_range=22.0`, `enemy_hit_fade_start=8.0` — enemy armor/flesh hit feedback has its own wider hearing range: full volume within 8 m of the nearest living friendly, then smoothstep to zero at 22 m. It is independent of the normal 15 m sound range.
 - `post_human_material_volume=0.25` — material sounds (wall/wood/metal etc.) that belong to a shot which already crossed a human body are multiplied by this value, so the earlier armour/flesh hit cue is not masked by the wall behind it.

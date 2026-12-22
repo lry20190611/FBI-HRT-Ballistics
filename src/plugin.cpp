@@ -44,7 +44,7 @@ float g_uiFriendlyDistance = 1.0f;
 bool g_uiSoundEnabled = true;
 int g_uiFriendlyRange = 15;
 float g_uiFriendlyFadeStart = 3.0f;
-float g_uiHitVolume = 1.25f;
+float g_uiHitVolume = 1.0f;
 float g_uiHitFadeStart = 8.0f;
 int g_uiHitSoundDelayMs = 25;
 float g_uiEnemyHitRange = 22.0f;
@@ -641,7 +641,7 @@ void AddOptions()
                   "Enemy hit feedback stays at full volume until this distance, then fades to zero at Enemy hit range (default 8 m)",
                   &g_uiEnemyHitFadeStart, 0.0f, 100.0f, "%.1f m");
     addSoundFloat("Hit sound volume (x)",
-                  "Impact volume multiplier for all friendly and enemy armor/flesh hit sounds (default 1.25x)",
+                  "Impact volume multiplier for all friendly and enemy armor/flesh hit sounds (default 1.00x)",
                   &g_uiHitVolume, 0.0f, 2.0f, "%.2fx");
     DK2ML_Option hitSoundDelay{};
     hitSoundDelay.structSize = sizeof(DK2ML_Option);

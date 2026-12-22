@@ -64,7 +64,7 @@ struct SoundSettings {
     float armorVolume = 1.0f;
     // All armor/flesh hit sounds get this extra impact multiplier. They also bypass camera attenuation so enemy
     // hits keep their punch when the camera is panned or zoomed away.
-    float hitVolume = 1.25f;
+    float hitVolume = 1.0f;
     // Friendly/squad hit sounds start fading later than other sounds; still zero at friendlyRange.
     float hitFadeStart = 8.0f;
     // Delay armor/flesh hit feedback slightly so the gunshot starts first and does not mask it.
