@@ -65,16 +65,23 @@ struct SoundSettings {
     float nearMissRadius = 1.2f;
     // Only play FHB sounds when the event point is within this distance of a living player-side GOODGUY. 0 disables.
     float friendlyRange = 15.0f;
+    // Volume is full within this distance of the nearest living friendly, then fades smoothly to zero at friendlyRange.
+    float friendlyFadeStart = 3.0f;
     // Near-miss whiz is triggered only by a bullet passing close to a living GOODGUY unless this is disabled.
     bool nearMissFriendlyOnly = true;
     // Pick one comma-separated near_miss entry at random instead of playing all entries together.
     bool nearMissRandom = true;
     // Material-impact volume: full at materialFullDistance (nearest living friendly), fading to materialMinVolume
     // over materialFadeDistance metres. materialVolume is the overall starting volume (1.0 = game default).
-    float materialVolume = 0.65f;
+    float materialVolume = 0.9f;
     float materialFullDistance = 3.0f;
-    float materialFadeDistance = 12.0f;
+    float materialFadeDistance = 0.0f; // camera/zoom gain is the primary distance fade in the combined mode
     float materialMinVolume = 0.15f;
+    // Camera/view gain: full volume near the view center, fading to cameraMinVolume near the visible frame edge.
+    bool cameraAttenuation = true;
+    float cameraInnerRatio = 0.20f;
+    float cameraOuterRatio = 1.0f;
+    float cameraMinVolume = 0.0f;
 };
 
 struct Settings {
@@ -1016,6 +1023,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.friendlyRange = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.friendlyRange < 0.0f) out->sounds.friendlyRange = 0.0f;
                 if (out->sounds.friendlyRange > 200.0f) out->sounds.friendlyRange = 200.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_fade_start")) {
+                out->sounds.friendlyFadeStart = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.friendlyFadeStart < 0.0f) out->sounds.friendlyFadeStart = 0.0f;
+                if (out->sounds.friendlyFadeStart > 200.0f) out->sounds.friendlyFadeStart = 200.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_friendly_only")) {
                 out->sounds.nearMissFriendlyOnly = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_random")) {
@@ -1036,6 +1047,20 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.materialMinVolume = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.materialMinVolume < 0.0f) out->sounds.materialMinVolume = 0.0f;
                 if (out->sounds.materialMinVolume > 2.0f) out->sounds.materialMinVolume = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_attenuation")) {
+                out->sounds.cameraAttenuation = value != "0";
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_inner_ratio")) {
+                out->sounds.cameraInnerRatio = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.cameraInnerRatio < 0.0f) out->sounds.cameraInnerRatio = 0.0f;
+                if (out->sounds.cameraInnerRatio > 2.0f) out->sounds.cameraInnerRatio = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_outer_ratio")) {
+                out->sounds.cameraOuterRatio = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.cameraOuterRatio < 0.01f) out->sounds.cameraOuterRatio = 0.01f;
+                if (out->sounds.cameraOuterRatio > 3.0f) out->sounds.cameraOuterRatio = 3.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_min_volume")) {
+                out->sounds.cameraMinVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.cameraMinVolume < 0.0f) out->sounds.cameraMinVolume = 0.0f;
+                if (out->sounds.cameraMinVolume > 2.0f) out->sounds.cameraMinVolume = 2.0f;
             }
             break;
         }

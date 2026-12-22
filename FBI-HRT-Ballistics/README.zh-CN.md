@@ -62,9 +62,11 @@
 
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
-- `material_volume=0.65`、`material_full_distance=3`、`material_fade_distance=12`、`material_min_volume=0.15`：材料命中声按离最近存活友军的距离衰减音量。
+- `material_volume=0.9`：材料命中声的基础音量。
+- `camera_attenuation=1`、`camera_inner_ratio=0.20`、`camera_outer_ratio=1.0`、`camera_min_volume=0.0`：当前画面中心附近保持全音量，向视野边缘平滑归零。视野取自当前 `Camera` 的视锥，所以相机平移和缩放都会影响响度。
+- `friendly_fade_start=3.0`：距离最近存活友军多少米时开始友军距离衰减。音量先保持 100%，然后平滑（smoothstep）降到 `friendly_range=15` 米时的 0。超出范围后仍发起播放请求，但音量为 0，不直接跳过。`material_fade_distance=0` 会停用旧的仅材料友军距离衰减，避免出现第三层衰减。
 - FHB 音效通过 `SoundManager::Play` 立即播放，可叠加而不会排队。
-- 触发点距离最近存活玩家方 `GOODGUY` 超过 `friendly_range` 时不播放。
+- 距离最近存活玩家方 `GOODGUY` 到 `friendly_range` 时音量平滑降到 0；超过后仍播放但音量为 0，而不是跳过。
 
 仓库附带的音效文件为标准 16-bit PCM、44.1 kHz 双声道 WAV，只含 `fmt` 和 `data` 块，不含会触发游戏报错的 `LIST` 元数据块。
 

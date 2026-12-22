@@ -62,9 +62,11 @@ Other defaults:
 
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
-- `material_volume=0.65`, `material_full_distance=3`, `material_fade_distance=12`, `material_min_volume=0.15` — material-impact volume fades with distance from the nearest living friendly unit.
+- `material_volume=0.9` — base volume of material impacts.
+- `camera_attenuation=1`, `camera_inner_ratio=0.20`, `camera_outer_ratio=1.0`, `camera_min_volume=0.0` — volume is full near the center of the current camera view and fades smoothly to zero at the visible frame edge. The view comes from the active `Camera` frustum, so panning and zooming both affect loudness.
+- `friendly_fade_start=3.0` — distance from the nearest living friendly at which the friendly-distance fade begins. Volume stays at 100%, then falls smoothly (smoothstep) to zero at `friendly_range=15`. Outside the range the playback request is still issued with volume zero instead of being skipped. With `material_fade_distance=0` the old material-only friendly fade is disabled to avoid a third attenuation layer.
 - FHB sound effects play through `SoundManager::Play` immediately, so simultaneous sounds overlap instead of queuing.
-- Only trigger points within `friendly_range` of a living player-side `GOODGUY` make sound.
+- Attenuation reaches zero at `friendly_range` from the nearest living player-side `GOODGUY`; beyond it sounds are played at volume zero rather than skipped.
 
 The bundled WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
 
