@@ -1843,7 +1843,8 @@ inline ArmorOutcome EvaluateArmor(float thr, float pen, float baseDamage, float 
     out.penetrated = roll < out.probability;
     out.reduction = ArmorReduction(thr, pen, settings);
     out.finalDamage = baseDamage * (1.0f - out.reduction);
-    const float ratio = referenceMax > 0.0f ? std::min(1.0f, std::max(0.0f, thr / referenceMax)) : 0.0f;
+    // Do not cap at 1: thresholds above the auto reference must keep reducing blunt damage monotonically.
+    const float ratio = referenceMax > 0.0f ? std::max(0.0f, thr / referenceMax) : 0.0f;
     if (!settings.armorBluntEnabled) {
         out.bluntDamage = 0.0f;
     } else {
@@ -1851,13 +1852,13 @@ inline ArmorOutcome EvaluateArmor(float thr, float pen, float baseDamage, float 
         if (helmet) {
             scale *= settings.helmetBluntScale;
         }
-        // Only high-damage rounds (default >=40 retained damage) keep a blunt floor against armour at or above
-        // the reference maximum. Lighter rounds are fully stopped (zero blunt) at ratio=1.
+        // Only high-damage rounds (default >=40 retained damage) keep part of their blunt throughput against
+        // armour at or above the reference maximum. Lighter rounds are fully stopped (zero blunt) at ratio>=1.
         const bool heavyHit = bluntBaseDamage >= std::max(0.0f, settings.armorBluntHeavyDamageThreshold);
         const float minFactor = heavyHit
             ? std::min(1.0f, std::max(0.0f, settings.armorBluntMinFactor))
             : 0.0f;
-        const float armorFactor = 1.0f - ratio * (1.0f - minFactor);
+        const float armorFactor = std::max(0.0f, 1.0f - ratio * (1.0f - minFactor));
         out.bluntDamage = bluntBaseDamage * settings.armorBluntThroughput * scale * armorFactor;
     }
     return out;
