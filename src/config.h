@@ -70,8 +70,8 @@ struct SoundSettings {
     // Delay armor/flesh hit feedback slightly so the gunshot starts first and does not mask it.
     int hitSoundDelayMs = 50;
     // Enemy hit feedback has its own, wider hearing range: full within enemyHitFadeStart, zero at enemyHitRange.
-    float enemyHitRange = 30.0f;
-    float enemyHitFadeStart = 12.0f;
+    float enemyHitRange = 22.0f;
+    float enemyHitFadeStart = 8.0f;
     // Material impacts (wall/wood/metal/...) that happen after the same bullet has already crossed a human body
     // are lowered so the armor/flesh hit sound remains audible.
     float postHumanMaterialVolume = 0.25f;

@@ -47,8 +47,8 @@ float g_uiFriendlyFadeStart = 3.0f;
 float g_uiHitVolume = 1.25f;
 float g_uiHitFadeStart = 8.0f;
 int g_uiHitSoundDelayMs = 50;
-float g_uiEnemyHitRange = 30.0f;
-float g_uiEnemyHitFadeStart = 12.0f;
+float g_uiEnemyHitRange = 22.0f;
+float g_uiEnemyHitFadeStart = 8.0f;
 float g_uiArmorVolume = 1.0f;
 float g_uiHumanVolume = 1.0f;
 float g_uiPostHumanMaterialVolume = 0.25f;
@@ -635,10 +635,10 @@ void AddOptions()
                   "Normal FHB sounds start fading at this distance from the nearest living friendly (default 3 m)",
                   &g_uiFriendlyFadeStart, 0.0f, 50.0f, "%.1f m");
     addSoundFloat("Enemy hit range (m)",
-                  "Enemy armor/flesh hit feedback fades to zero at this distance from the nearest living friendly (default 30 m)",
+                  "Enemy armor/flesh hit feedback fades to zero at this distance from the nearest living friendly (default 22 m)",
                   &g_uiEnemyHitRange, 1.0f, 100.0f, "%.1f m");
     addSoundFloat("Enemy hit fade start (m)",
-                  "Enemy hit feedback stays at full volume until this distance, then fades to zero at Enemy hit range (default 12 m)",
+                  "Enemy hit feedback stays at full volume until this distance, then fades to zero at Enemy hit range (default 8 m)",
                   &g_uiEnemyHitFadeStart, 0.0f, 100.0f, "%.1f m");
     addSoundFloat("Hit sound volume (x)",
                   "Impact volume multiplier for all friendly and enemy armor/flesh hit sounds (default 1.25x)",

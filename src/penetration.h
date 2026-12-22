@@ -547,7 +547,7 @@ inline float FriendlyRangeGain(const g::Vec3& position)
     return gain;
 }
 
-// Hit feedback keeps its punch farther out. Enemy hits use their own wider range (default 30 m).
+// Hit feedback keeps its punch farther out. Enemy hits use their own wider range (default 22 m).
 inline float HitRangeGain(const g::Vec3& position, bool enemyHit = false)
 {
     if (!g_config) {
