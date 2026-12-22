@@ -2872,6 +2872,40 @@ inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary = fal
 inline bool IsEnemyVip(void* entity);
 inline bool IsBreacherShotgunAction(void* human);
 
+// Rotate the reflected direction around the surface normal by a small random angle. This changes the scatter
+// direction laterally while keeping the reflection angle relative to the surface unchanged.
+inline g::Vec3 JitterRicochetDirection(const g::Vec3& direction, const g::Vec3& surfaceNormal)
+{
+    if (!g_config || !(g_config->ricochetAngleJitterDeg > 0.0f)) {
+        return direction;
+    }
+    const float nl = std::sqrt(surfaceNormal.x * surfaceNormal.x + surfaceNormal.y * surfaceNormal.y +
+                               surfaceNormal.z * surfaceNormal.z);
+    if (!(nl > 0.0001f)) {
+        return direction;
+    }
+    const g::Vec3 n{surfaceNormal.x / nl, surfaceNormal.y / nl, surfaceNormal.z / nl};
+    const float random01 = static_cast<float>(NextRandom()) / 4294967296.0f;
+    const float jitterDeg = std::max(0.0f, std::min(10.0f, g_config->ricochetAngleJitterDeg));
+    const float angle = (random01 * 2.0f - 1.0f) * jitterDeg * 0.01745329252f;
+    const float c = std::cos(angle);
+    const float s = std::sin(angle);
+    const g::Vec3 cross{n.y * direction.z - n.z * direction.y, n.z * direction.x - n.x * direction.z,
+                        n.x * direction.y - n.y * direction.x};
+    const float dot = n.x * direction.x + n.y * direction.y + n.z * direction.z;
+    g::Vec3 out{direction.x * c + cross.x * s + n.x * dot * (1.0f - c),
+                direction.y * c + cross.y * s + n.y * dot * (1.0f - c),
+                direction.z * c + cross.z * s + n.z * dot * (1.0f - c)};
+    const float len = std::sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
+    if (!(len > 0.0001f)) {
+        return direction;
+    }
+    out.x /= len;
+    out.y /= len;
+    out.z /= len;
+    return out;
+}
+
 // A direct hit by a ricochet uses the configured fraction of the round's damage and armour penetration.
 // It then goes through the normal armour/damage entry, so friendly targets follow the same rules.
 inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g::Vec3& direction,
@@ -2900,6 +2934,10 @@ inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g:
     unsigned char dmg[104] = {};
     dk2ml::At<float>(dmg, g::Damage_damage.Offset()) = amount;
     dk2ml::At<int32_t>(dmg, g::Damage_type.Offset()) = static_cast<int32_t>(g::DamageBullet.Get());
+    if (g::Damage_critChance.Resolved()) {
+        dk2ml::At<float>(dmg, g::Damage_critChance.Offset()) =
+            std::max(0.0f, std::min(100.0f, g_config->ricochetCritChance));
+    }
     if (g::Damage_ap.Resolved()) {
         dk2ml::At<int32_t>(dmg, g::Damage_ap.Offset()) = static_cast<int32_t>(bounceAp + 0.5f);
     }
@@ -3034,6 +3072,7 @@ inline void Apply(Trace& trace, int* count)
                             bounced.x /= bounceLength;
                             bounced.y /= bounceLength;
                             bounced.z /= bounceLength;
+                            bounced = JitterRicochetDirection(bounced, bn);
                             g::RaycastParams params = trace.params;
                             params.origin = g::Vec3{bPoint.x + bounced.x * 0.03f, bPoint.y + bounced.y * 0.03f,
                                                     bPoint.z + bounced.z * 0.03f};
@@ -3149,6 +3188,7 @@ inline void Apply(Trace& trace, int* count)
                         bounced.x /= bounceLength;
                         bounced.y /= bounceLength;
                         bounced.z /= bounceLength;
+                        bounced = JitterRicochetDirection(bounced, g::Vec3{nx, ny, nz});
                         g::RaycastParams params = trace.params;
                         params.origin = g::Vec3{point.x + bounced.x * 0.03f, point.y + bounced.y * 0.03f,
                                                 point.z + bounced.z * 0.03f};

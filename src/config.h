@@ -153,6 +153,8 @@ struct Settings {
     int ricochetDamageBase = 20;
     float ricochetDamageFraction = 0.5f;
     float ricochetPenetrationFraction = 0.5f;
+    float ricochetCritChance = 1.0f;
+    float ricochetAngleJitterDeg = 2.0f;
     // Shield carriers are one entity with their shield: never roll a body pass-through for them, the shield stops the
     // bullet (the game's own shield collision does the rest).
     bool shieldBlocks = true;
@@ -715,6 +717,14 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->ricochetPenetrationFraction = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->ricochetPenetrationFraction < 0.0f) out->ricochetPenetrationFraction = 0.0f;
                 if (out->ricochetPenetrationFraction > 2.0f) out->ricochetPenetrationFraction = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_crit_chance")) {
+                out->ricochetCritChance = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->ricochetCritChance < 0.0f) out->ricochetCritChance = 0.0f;
+                if (out->ricochetCritChance > 100.0f) out->ricochetCritChance = 100.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_angle_jitter_deg")) {
+                out->ricochetAngleJitterDeg = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->ricochetAngleJitterDeg < 0.0f) out->ricochetAngleJitterDeg = 0.0f;
+                if (out->ricochetAngleJitterDeg > 10.0f) out->ricochetAngleJitterDeg = 10.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "shield_block")) {
                 out->shieldBlocks = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "compat_triview")) {
