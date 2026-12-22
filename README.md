@@ -63,6 +63,7 @@ Other defaults:
 
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
+- `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
 - `material_volume=0.9` — base volume of material impacts.
 - `camera_attenuation=1`, `camera_inner_ratio=0.20`, `camera_outer_ratio=1.0`, `camera_min_volume=0.0` — volume is full near the center of the current camera view and fades smoothly to zero at the visible frame edge. The view comes from the active `Camera` frustum, so panning and zooming both affect loudness.
 - `friendly_fade_start=3.0` — distance from the nearest living friendly at which the friendly-distance fade begins. Volume stays at 100%, then falls smoothly (smoothstep) to zero at `friendly_range=15`. Outside the range the playback request is still issued with volume zero instead of being skipped. With `material_fade_distance=0` the old material-only friendly fade is disabled to avoid a third attenuation layer.

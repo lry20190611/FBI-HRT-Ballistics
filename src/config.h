@@ -60,6 +60,8 @@ struct SoundSettings {
     std::string armorsteel = "metal_hit";
     std::string human = "fhb_flesh_hit";
     std::string armor = "fhb_armor_hit";
+    float humanVolume = 1.0f;
+    float armorVolume = 1.0f;
     std::string ricochet = "fhb_ricochet";
     std::string nearMiss = "fhb_near_miss";
     float nearMissRadius = 1.2f;
@@ -1010,6 +1012,14 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.human = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor")) {
                 out->sounds.armor = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "human_volume")) {
+                out->sounds.humanVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.humanVolume < 0.0f) out->sounds.humanVolume = 0.0f;
+                if (out->sounds.humanVolume > 2.0f) out->sounds.humanVolume = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_volume")) {
+                out->sounds.armorVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.armorVolume < 0.0f) out->sounds.armorVolume = 0.0f;
+                if (out->sounds.armorVolume > 2.0f) out->sounds.armorVolume = 2.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet")) {
                 out->sounds.ricochet = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss") ||

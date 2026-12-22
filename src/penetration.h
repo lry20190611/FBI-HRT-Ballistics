@@ -636,7 +636,8 @@ inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position)
     if (!g_config || !g_config->sounds.enabled) {
         return;
     }
-    PlaySoundEvent(armourBlocked ? g_config->sounds.armor : g_config->sounds.human, position);
+    const cfg::SoundSettings& s = g_config->sounds;
+    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, armourBlocked ? s.armorVolume : s.humanVolume);
 }
 
 inline uint32_t g_seed = 0;
@@ -3239,7 +3240,6 @@ inline void Apply(Trace& trace, int* count)
             if (armorLevel >= 0) {
                 const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
                 if (ap <= static_cast<float>(armorLevel)) {
-                    PlayHumanSound(true, hit.position);
                     bodyHits[bodyCount++] = i; // keep surface retention on the armour-blocked body
                     *count = i + 1; // the body ends the line, nothing behind it is reachable
                     break; // equal protection already stops the round, as in vanilla
@@ -3252,7 +3252,6 @@ inline void Apply(Trace& trace, int* count)
             if (settings.calibers[caliber].armorAp > 0.0f) {
                 const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
                 if (ap < settings.calibers[caliber].armorAp) {
-                    PlayHumanSound(true, hit.position);
                     if (g_seenBody.fetch_add(1) < 10) {
                         g_api->Log("body %d: %s at %.2f m stopped by armour (ap %.2f < %.2f)", bodyCount,
                                    name ? name : "?", hit.distance, ap, settings.calibers[caliber].armorAp);
@@ -3263,7 +3262,6 @@ inline void Apply(Trace& trace, int* count)
                     break;
                 }
             }
-            PlayHumanSound(false, hit.position);
             const bool pass = chance >= 100 || (chance > 0 && RollPercent() < chance);
             if (g_seenBody.fetch_add(1) < 10) {
                 g_api->Log("body %d: %s at %.2f m, chance %d%% -> %s", bodyCount, name ? name : "?", hit.distance,
@@ -4938,7 +4936,40 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                     g_api->Log("armor blunt: suppressed client hit effects for %s", name ? name : "?");
                 }
             }
-            result->consumed = true;
+        result->consumed = true;
+        }
+        // Trigger the actual hit sound here instead of on the penetration trace: ordinary direct hits reach
+        // Human_Client::TakeDamage through this damage path, while shield blocks are already voiced by vanilla.
+        if (g_config->sounds.enabled && g::Damage_hitPos.Resolved() && IsHumanEntity(target)) {
+            bool armorBlocked = false;
+            bool playHit = false;
+            if (result) {
+                if (result->shield) {
+                    playHit = false; // vanilla shield impact stays native
+                } else if (result->penetrated || result->limb || result->vip) {
+                    playHit = true; // passed the armour / hit flesh
+                } else {
+                    playHit = true;
+                    armorBlocked = true; // body armour stopped the round
+                }
+            } else {
+                playHit = true; // no armour result: unarmoured body hit
+            }
+            if (playHit) {
+                const g::Vec3 point = g::Damage_hitPos(damage);
+                if (g_api) {
+                    static std::atomic<long> hitSoundLogs{0};
+                    if (hitSoundLogs.fetch_add(1) < 24) {
+                        const char* name = g::TemplateName(target);
+                        g_api->Log("hit sound trigger: %s target=%s result=%p penetrated=%d shield=%d limb=%d",
+                                   armorBlocked ? "armor" : "flesh", name ? name : "?", result,
+                                   result ? (result->penetrated ? 1 : 0) : -1,
+                                   result ? (result->shield ? 1 : 0) : -1,
+                                   result ? (result->limb ? 1 : 0) : -1);
+                    }
+                }
+                PlayHumanSound(armorBlocked, point);
+            }
         }
     }
     return DK2ML_CALL_ORIGINAL;
