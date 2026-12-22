@@ -1,0 +1,1196 @@
+// FBI HRT WP - probabilistic wall penetration for Door Kickers 2 (dk2ml plugin).
+//
+// What it does, in one line: bullets that meet a registered surface may cross it, with a chance and a damage loss
+// per material, and may also pass through the first human they hit.
+//
+// Materials are Wall, Wood and Thin metal, each with its own chances and its own penetration loss. A surface is an
+// entity template name, so any entity type can be bound - walls, doors, gates, crates, vehicles - not only walls and
+// doors. Settings live in penetration.ini under the loader's settings folder and are edited with WallPen_Editor.exe.
+//
+// Rules of docs\for-agents\rules.md that shape this file: every game name is resolved from the PDB (R2, R4, R7),
+// hooks are safe hooks (R1), game calls happen on the main thread only (R5), files are written under GetConfigDir
+// (R16), and a failure in Init returns non-zero (R13).
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+
+#include <string>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+
+#include "penetration.h"
+#include "defaults_generated.h"
+
+// The loader reads this without running plugin code: name, version, author and the game build it was made for.
+DK2ML_PLUGIN_MANIFEST(DK2ML_API_VERSION, "FBI HRT Ballistics", "1.0.0", "20190611", "", 115);
+
+namespace {
+
+const DK2ML_API* g_api = nullptr;
+cfg::Settings g_settings;
+std::wstring g_modDir;
+std::wstring g_configDir;
+std::wstring g_configFile;bool g_uiEnabled = true;
+bool g_armorConfigTimeValid = false;
+FILETIME g_armorConfigTime{};
+bool g_uiDebug = false;
+bool g_uiRicochet = true;
+bool g_uiFriendlyFire = false;
+bool g_uiFriendlyCivilians = true;
+bool g_uiFriendlyHvt = true;
+float g_uiFriendlyDistance = 1.0f;
+bool g_uiSoundEnabled = true;
+int g_uiFriendlyRange = 15;
+bool g_uiAiCover = true;
+int g_uiAiChance = 50;
+int g_uiAiDelay = 500;
+int g_uiAiRange = 30;
+int g_uiAiMemory = 3000;
+int g_uiAiLayers = 2;
+bool g_uiAiSuppressOpen = false;
+int g_uiAiDoorChance = 50;
+int g_uiAiDoorRadius = 4;
+int g_uiAiSupport = 30;
+int g_uiAiSupportRadius = 8;
+int g_uiArmorRefMode = 0;   // 0 = auto, 1 = manual
+int g_uiHelmetRefMode = 0;  // 0 = auto, 1 = manual
+constexpr float kBulletDamageValues[6] = {1.0f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f};
+int g_uiBulletDamageChoice = 2;
+
+int BulletDamageChoiceFromValue(float value)
+{
+    int best = 0;
+    float bestDistance = 1000.0f;
+    for (int i = 0; i < 6; ++i) {
+        const float distance = value > kBulletDamageValues[i] ? value - kBulletDamageValues[i]
+                                                               : kBulletDamageValues[i] - value;
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
+    }
+    return best;
+}
+
+void SaveOptions(const DK2ML_Option*, void*)
+{
+    g_settings.enabled = g_uiEnabled;
+    if (g_uiBulletDamageChoice < 0) g_uiBulletDamageChoice = 0;
+    if (g_uiBulletDamageChoice > 5) g_uiBulletDamageChoice = 5;
+    g_settings.bulletDamageMultiplier = kBulletDamageValues[g_uiBulletDamageChoice];
+    g_settings.debug = g_uiDebug;
+    g_settings.ricochet = g_uiRicochet;
+    g_settings.friendlyFire = g_uiFriendlyFire;
+    g_settings.friendlyFireCivilians = g_uiFriendlyCivilians;
+    g_settings.friendlyFireHvt = g_uiFriendlyHvt;
+    g_uiFriendlyDistance = std::round(g_uiFriendlyDistance * 100.0f) / 100.0f;
+    if (g_uiFriendlyDistance < 0.0f) {
+        g_uiFriendlyDistance = 0.0f;
+    }
+    g_settings.friendlyMinDistance = g_uiFriendlyDistance;
+    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
+    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    g_settings.sounds.enabled = g_uiSoundEnabled;
+    g_settings.sounds.friendlyRange = static_cast<float>(g_uiFriendlyRange);
+    if (g_uiAiChance < 0) g_uiAiChance = 0;
+    if (g_uiAiChance > 100) g_uiAiChance = 100;
+    if (g_uiAiDelay < 200) g_uiAiDelay = 200;
+    if (g_uiAiDelay > 3000) g_uiAiDelay = 3000;
+    g_uiAiDelay = ((g_uiAiDelay + 5) / 10) * 10;
+    if (g_uiAiRange < 15) g_uiAiRange = 15;
+    if (g_uiAiRange > 60) g_uiAiRange = 60;
+    g_settings.aiCoverReaction = g_uiAiCover;
+    g_settings.aiCoverChance = g_uiAiChance;
+    g_settings.aiCoverDelayMs = g_uiAiDelay;
+    g_settings.aiCoverRange = g_uiAiRange;
+    if (g_uiAiMemory < 500) g_uiAiMemory = 500;
+    if (g_uiAiMemory > 10000) g_uiAiMemory = 10000;
+    g_settings.aiTargetMemoryMs = g_uiAiMemory;
+    if (g_uiAiLayers < 1) g_uiAiLayers = 1;
+    if (g_uiAiLayers > 4) g_uiAiLayers = 4;
+    g_settings.aiMaxLayers = g_uiAiLayers;
+    g_settings.aiSuppressOpenAir = g_uiAiSuppressOpen;
+    if (g_uiAiDoorChance < 0) g_uiAiDoorChance = 0;
+    if (g_uiAiDoorChance > 100) g_uiAiDoorChance = 100;
+    if (g_uiAiDoorRadius < 2) g_uiAiDoorRadius = 2;
+    if (g_uiAiDoorRadius > 12) g_uiAiDoorRadius = 12;
+    g_settings.aiDoorChance = g_uiAiDoorChance;
+    g_settings.aiDoorRadius = g_uiAiDoorRadius;
+    if (g_uiAiSupport < 0) g_uiAiSupport = 0;
+    if (g_uiAiSupport > 100) g_uiAiSupport = 100;
+    if (g_uiAiSupportRadius < 2) g_uiAiSupportRadius = 2;
+    if (g_uiAiSupportRadius > 20) g_uiAiSupportRadius = 20;
+    g_settings.aiSupportChance = g_uiAiSupport;
+    g_settings.aiSupportRadius = g_uiAiSupportRadius;
+    if (g_configFile.empty()) {
+        return;
+    }
+    WritePrivateProfileStringW(L"general", L"enabled", g_uiEnabled ? L"1" : L"0", g_configFile.c_str());
+    {
+        wchar_t bulletDamage[32]{};
+        swprintf_s(bulletDamage, L"%.1f", g_settings.bulletDamageMultiplier);
+        WritePrivateProfileStringW(L"general", L"bullet_damage_multiplier", bulletDamage, g_configFile.c_str());
+    }
+    WritePrivateProfileStringW(L"general", L"debug", g_uiDebug ? L"1" : L"0", g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"ricochet", g_uiRicochet ? L"1" : L"0", g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"friendly_fire", g_uiFriendlyFire ? L"1" : L"0",
+                               g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"friendly_fire_civilians", g_uiFriendlyCivilians ? L"1" : L"0",
+                               g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"friendly_fire_hvt", g_uiFriendlyHvt ? L"1" : L"0",
+                               g_configFile.c_str());
+    wchar_t distance[32];
+    swprintf_s(distance, L"%.2f", g_uiFriendlyDistance);
+    WritePrivateProfileStringW(L"general", L"friendly_min_distance", distance, g_configFile.c_str());
+    wchar_t aiValue[32];
+    swprintf_s(aiValue, L"%d", g_uiAiCover ? 1 : 0);
+    WritePrivateProfileStringW(L"general", L"ai_cover_reaction", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiChance);
+    WritePrivateProfileStringW(L"general", L"ai_cover_chance", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiDelay);
+    WritePrivateProfileStringW(L"general", L"ai_cover_delay_ms", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiRange);
+    WritePrivateProfileStringW(L"general", L"ai_cover_range", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiMemory);
+    WritePrivateProfileStringW(L"general", L"ai_target_memory_ms", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiLayers);
+    WritePrivateProfileStringW(L"general", L"ai_max_layers", aiValue, g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"ai_suppress_open_air", g_uiAiSuppressOpen ? L"1" : L"0",
+                               g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiDoorChance);
+    WritePrivateProfileStringW(L"general", L"ai_door_chance", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiDoorRadius);
+    WritePrivateProfileStringW(L"general", L"ai_door_radius", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiSupport);
+    WritePrivateProfileStringW(L"general", L"ai_support_chance", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiAiSupportRadius);
+    WritePrivateProfileStringW(L"general", L"ai_support_radius", aiValue, g_configFile.c_str());
+    WritePrivateProfileStringW(L"sounds", L"enabled", g_uiSoundEnabled ? L"1" : L"0", g_configFile.c_str());
+    swprintf_s(aiValue, L"%d", g_uiFriendlyRange);
+    WritePrivateProfileStringW(L"sounds", L"friendly_range", aiValue, g_configFile.c_str());
+}
+
+void OpenSettingsFolder(const DK2ML_Option*, void*)
+{
+    if (g_configDir.empty()) {
+        g_api->Log("there is no settings folder to open");
+        return;
+    }
+    ShellExecuteW(nullptr, L"open", g_configDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+// The editor ships in the mod folder. A plugin loaded from mods_native has no mod folder at all, so fall back to the
+// game folder's copies before giving up.
+std::wstring FindEditor()
+{
+    std::wstring candidates[5];
+    int count = 0;
+    if (!g_modDir.empty()) {
+        candidates[count++] = g_modDir + L"FHB_WallPen_Editor.exe";
+        candidates[count++] = g_modDir + L"WallPen_Editor.exe";
+    }
+    const wchar_t* gameDir = g_api->GetGameDir();
+    if (gameDir && *gameDir) {
+        candidates[count++] = std::wstring(gameDir) + L"mods\\FBI HRT Ballistics\\FHB_WallPen_Editor.exe";
+        candidates[count++] = std::wstring(gameDir) + L"mods\\FBI HRT Ballistics\\WallPen_Editor.exe";
+        candidates[count++] = std::wstring(gameDir) + L"mods_upload\\FBI HRT Ballistics\\FHB_WallPen_Editor.exe";
+    }
+    for (int i = 0; i < count; ++i) {
+        if (GetFileAttributesW(candidates[i].c_str()) != INVALID_FILE_ATTRIBUTES) {
+            return candidates[i];
+        }
+    }
+    return std::wstring();
+}
+
+void OpenEditor(const DK2ML_Option*, void*)
+{
+    const std::wstring exe = FindEditor();
+    if (exe.empty()) {
+        g_api->Log("the settings editor was not found next to the mod (looked for FHB_WallPen_Editor.exe)");
+        return;
+    }
+    std::wstring arguments = L"--settings \"" + g_configDir + L"\"";
+    if (!g_configFile.empty()) {
+        arguments += L" --file \"" + g_configFile + L"\"";
+    }
+    const INT_PTR result = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(nullptr, L"open", exe.c_str(), arguments.c_str(), nullptr, SW_SHOWNORMAL));
+    if (result <= 32) {
+        g_api->Log("could not start %ls", exe.c_str());
+    }
+}
+
+void AddOption(const DK2ML_Option& option)
+{
+    if (g_api->AddOption(&option) != DK2ML_OK) {
+        g_api->Log("could not add the option \"%s\"", option.label ? option.label : "?");
+    }
+}
+
+void WriteArmorSettingsIfMissing()
+{
+    if (g_configFile.empty()) {
+        return;
+    }
+    wchar_t number[64]{};
+    auto writeBool = [&](const wchar_t* section, const wchar_t* key, bool value) {
+        WritePrivateProfileStringW(section, key, value ? L"1" : L"0", g_configFile.c_str());
+    };
+    auto writeFloat = [&](const wchar_t* section, const wchar_t* key, float value) {
+        swprintf_s(number, L"%.4f", value);
+        WritePrivateProfileStringW(section, key, number, g_configFile.c_str());
+    };
+    {
+        wchar_t version[16]{};
+        GetPrivateProfileStringW(L"ui", L"unarmored_coverage_default_version", L"", version, 16,
+                                 g_configFile.c_str());
+        if (wcscmp(version, L"3") != 0) {
+            // Earlier releases used 10% and 30% as built-in unarmored coverage defaults.
+            if (std::fabs(g_settings.armorUnarmoredCoveragePercent - 10.0f) < 0.001f ||
+                std::fabs(g_settings.armorUnarmoredCoveragePercent - 30.0f) < 0.001f) {
+                g_settings.armorUnarmoredCoveragePercent = 40.0f;
+            }
+            WritePrivateProfileStringW(L"ui", L"unarmored_coverage_default_version", L"3",
+                                       g_configFile.c_str());
+        }
+    }
+    writeFloat(L"general", L"bullet_damage_multiplier", g_settings.bulletDamageMultiplier);
+    writeBool(L"armor", L"enabled", g_settings.armorEnabled);
+    writeBool(L"armor", L"penetration_enabled", g_settings.armorPenetrationEnabled);
+    writeBool(L"armor", L"blunt_damage", g_settings.armorBluntEnabled);
+    writeBool(L"armor", L"helmet_enabled", g_settings.armorHelmetEnabled);
+    writeBool(L"armor", L"use_protection_arc", g_settings.armorUseProtectionArc);
+    writeBool(L"armor", L"use_dk2_coverage", g_settings.armorUseDk2Coverage);
+    writeBool(L"armor", L"armor_damage_penalty", g_settings.armorDamagePenalty);
+    writeFloat(L"armor", L"blunt_throughput", g_settings.armorBluntThroughput);
+    if (g_settings.armorReferenceAuto) {
+        WritePrivateProfileStringW(L"armor", L"armor_reference_max", L"auto", g_configFile.c_str());
+    } else {
+        writeFloat(L"armor", L"armor_reference_max", g_settings.armorReferenceMax);
+    }
+    if (g_settings.helmetReferenceAuto) {
+        WritePrivateProfileStringW(L"armor", L"helmet_reference_max", L"auto", g_configFile.c_str());
+    } else {
+        writeFloat(L"armor", L"helmet_reference_max", g_settings.helmetReferenceMax);
+    }
+    writeBool(L"armor", L"armor_uses_surface_retention", g_settings.armorUsesSurfaceRetention);
+    writeBool(L"armor", L"blunt_uses_surface_retention", g_settings.bluntUsesSurfaceRetention);
+    {
+        const wchar_t* mode = g_settings.armorTestMode == 1 ? L"force_pen" :
+                              (g_settings.armorTestMode == 2 ? L"force_blunt" : L"off");
+        WritePrivateProfileStringW(L"armor", L"armor_test_mode", mode, g_configFile.c_str());
+    }
+    writeBool(L"penetration_source", L"use_ammo_armor_penetration", g_settings.armorUseAmmoAp);
+    writeBool(L"penetration_source", L"fallback_to_caliber_ap", g_settings.armorFallbackCaliberAp);
+    writeFloat(L"penetration_source", L"default_armor_ap", g_settings.armorDefaultAp);
+    {
+        const wchar_t* preset = g_settings.armorPreset == 0 ? L"vanilla" :
+                                (g_settings.armorPreset == 2 ? L"hardcore" :
+                                 (g_settings.armorPreset == 3 ? L"custom" : L"realistic"));
+        WritePrivateProfileStringW(L"ui", L"penetration_preset", preset, g_configFile.c_str());
+    }
+    writeFloat(L"ui", L"blunt_scale_ui", g_settings.armorBluntScale);
+    writeFloat(L"ui", L"helmet_blunt_scale", g_settings.helmetBluntScale);
+    writeFloat(L"ui", L"reduction_max_ui", g_settings.armorReductionMax);
+    writeBool(L"armor", L"limb_damage_enabled", g_settings.armorLimbDamageEnabled);
+    writeFloat(L"armor", L"limb_damage_percent", g_settings.armorLimbDamagePercent);
+    writeFloat(L"armor", L"unarmored_coverage_percent", g_settings.armorUnarmoredCoveragePercent);
+    WritePrivateProfileStringW(L"armor", L"limb_damage_multiplier", nullptr, g_configFile.c_str());
+    WritePrivateProfileStringW(L"ui", L"armor_reference_mode",
+                               g_settings.armorReferenceAuto ? L"auto" : L"manual", g_configFile.c_str());
+    WritePrivateProfileStringW(L"ui", L"helmet_reference_mode",
+                               g_settings.helmetReferenceAuto ? L"auto" : L"manual", g_configFile.c_str());
+    writeBool(L"ui", L"debug_log", g_settings.armorDebugLog);
+    writeBool(L"ui", L"log_verbose", g_settings.armorLogVerbose);
+    writeBool(L"ui", L"log_to_file", g_settings.armorLogToFile);
+}
+
+void SaveArmorOptions(const DK2ML_Option*, void*)
+{
+    g_settings.armorReferenceAuto = g_uiArmorRefMode == 0;
+    g_settings.helmetReferenceAuto = g_uiHelmetRefMode == 0;
+    if (g_settings.armorBluntThroughput < 0.0f) g_settings.armorBluntThroughput = 0.0f;
+    if (g_settings.armorBluntThroughput > 0.30f) g_settings.armorBluntThroughput = 0.30f;
+    if (g_settings.armorBluntScale < 0.0f) g_settings.armorBluntScale = 0.0f;
+    if (g_settings.armorBluntScale > 3.0f) g_settings.armorBluntScale = 3.0f;
+    if (g_settings.helmetBluntScale < 0.0f) g_settings.helmetBluntScale = 0.0f;
+    if (g_settings.helmetBluntScale > 3.0f) g_settings.helmetBluntScale = 3.0f;
+    if (g_settings.armorPreset < 0) g_settings.armorPreset = 0;
+    if (g_settings.armorPreset > 3) g_settings.armorPreset = 3;
+    if (g_settings.armorLimbDamagePercent < 0.0f) g_settings.armorLimbDamagePercent = 0.0f;
+    if (g_settings.armorLimbDamagePercent > 100.0f) g_settings.armorLimbDamagePercent = 100.0f;
+    if (g_settings.armorUnarmoredCoveragePercent < 0.0f) g_settings.armorUnarmoredCoveragePercent = 0.0f;
+    if (g_settings.armorUnarmoredCoveragePercent > 100.0f) g_settings.armorUnarmoredCoveragePercent = 100.0f;
+    if (!g_settings.armorEnabled) {
+        pen::ResetArmorTransientState();
+    }
+    WriteArmorSettingsIfMissing();
+}
+
+void ResetArmorToDefaults(const DK2ML_Option*, void*)
+{
+    const cfg::Settings defaults;
+    cfg::CopyArmorSettings(defaults, &g_settings);
+    g_uiArmorRefMode = 0;
+    g_uiHelmetRefMode = 0;
+    WriteArmorSettingsIfMissing();
+}
+
+void ResetArmorSection(const DK2ML_Option*, void*)
+{
+    const cfg::Settings defaults;
+    g_settings.armorPreset = defaults.armorPreset;
+    g_settings.armorBluntScale = defaults.armorBluntScale;
+    g_settings.helmetBluntScale = defaults.helmetBluntScale;
+    g_settings.armorReductionMax = defaults.armorReductionMax;
+    g_settings.armorLimbDamageEnabled = defaults.armorLimbDamageEnabled;
+    g_settings.armorLimbDamagePercent = defaults.armorLimbDamagePercent;
+    g_settings.armorUnarmoredCoveragePercent = defaults.armorUnarmoredCoveragePercent;
+    g_settings.armorReferenceAuto = defaults.armorReferenceAuto;
+    g_settings.helmetReferenceAuto = defaults.helmetReferenceAuto;
+    g_settings.armorReferenceMax = defaults.armorReferenceMax;
+    g_settings.helmetReferenceMax = defaults.helmetReferenceMax;
+    g_settings.armorDebugLog = defaults.armorDebugLog;
+    g_settings.armorLogVerbose = defaults.armorLogVerbose;
+    g_settings.armorLogToFile = defaults.armorLogToFile;
+    g_uiArmorRefMode = g_settings.armorReferenceAuto ? 0 : 1;
+    g_uiHelmetRefMode = g_settings.helmetReferenceAuto ? 0 : 1;
+    WriteArmorSettingsIfMissing();
+}
+
+void ReloadArmorSettingsIfChanged()
+{
+    if (g_configFile.empty()) {
+        return;
+    }
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(g_configFile.c_str(), GetFileExInfoStandard, &data)) {
+        return;
+    }
+    if (!g_armorConfigTimeValid) {
+        g_armorConfigTime = data.ftLastWriteTime;
+        g_armorConfigTimeValid = true;
+        return;
+    }
+    if (CompareFileTime(&data.ftLastWriteTime, &g_armorConfigTime) == 0) {
+        return;
+    }
+    g_armorConfigTime = data.ftLastWriteTime;
+    cfg::Settings parsed;
+    if (!cfg::Load(g_configFile, &parsed)) {
+        if (g_api) {
+            g_api->Log("armor settings reload failed: %s", parsed.error.c_str());
+        }
+        return;
+    }
+    const bool wasEnabled = g_settings.armorEnabled;
+    cfg::CopyArmorSettings(parsed, &g_settings);
+    cfg::CopySoundSettings(parsed, &g_settings);
+    g_uiSoundEnabled = g_settings.sounds.enabled;
+    g_uiFriendlyRange = static_cast<int>(std::round(g_settings.sounds.friendlyRange));
+    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
+    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    if (!g_settings.armorEnabled) {
+        pen::ResetArmorTransientState();
+    }
+    if (wasEnabled != g_settings.armorEnabled && g_api) {
+        g_api->Log("armor master switch: %s", g_settings.armorEnabled ? "on" : "off");
+    }
+    g_uiArmorRefMode = g_settings.armorReferenceAuto ? 0 : 1;
+    g_uiHelmetRefMode = g_settings.helmetReferenceAuto ? 0 : 1;
+}
+
+void AddOptions()
+{
+    // No HEADER: the loader already shows the mod's name above its options, and a plain widget list is what the
+    // reference mod ships too.
+    DK2ML_Option penetrationHeader{};
+    penetrationHeader.structSize = sizeof(DK2ML_Option);
+    penetrationHeader.type = DK2ML_OPTION_HEADER;
+    penetrationHeader.label = "Penetration";
+    AddOption(penetrationHeader);
+
+    DK2ML_Option enabled{};
+    enabled.structSize = sizeof(DK2ML_Option);
+    enabled.type = DK2ML_OPTION_BOOL;
+    enabled.label = "Wall penetration";
+    enabled.tooltip = "Lets bullets cross registered surfaces (takes effect at once; the file keeps the choice)";
+    enabled.value = &g_uiEnabled;
+    enabled.onChange = SaveOptions;
+    AddOption(enabled);
+
+    static const char* const bulletDamageChoices[] = {"X1", "X1.5", "X1.75", "X2", "X2.5", "X3"};
+    DK2ML_Option bulletDamage{};
+    bulletDamage.structSize = sizeof(DK2ML_Option);
+    bulletDamage.type = DK2ML_OPTION_CHOICE;
+    bulletDamage.label = "Bullet damage multiplier";
+    bulletDamage.tooltip = "Overall bullet damage balance multiplier (default X1.75)";
+    bulletDamage.value = &g_uiBulletDamageChoice;
+    bulletDamage.choices = bulletDamageChoices;
+    bulletDamage.choiceCount = 6;
+    bulletDamage.onChange = SaveOptions;
+    AddOption(bulletDamage);
+
+    DK2ML_Option debug{};
+    debug.structSize = sizeof(DK2ML_Option);
+    debug.type = DK2ML_OPTION_BOOL;
+    debug.label = "Log penetration details";
+    debug.tooltip = "Writes every crossed surface to dk2ml.log (for troubleshooting only)";
+    debug.value = &g_uiDebug;
+    debug.onChange = SaveOptions;
+    AddOption(debug);
+
+    DK2ML_Option ricochet{};
+    ricochet.structSize = sizeof(DK2ML_Option);
+    ricochet.type = DK2ML_OPTION_BOOL;
+    ricochet.label = "Enable ricochet";
+    ricochet.tooltip = "Deflected bullets bounce off surfaces and deal ricochet damage";
+    ricochet.value = &g_uiRicochet;
+    ricochet.onChange = SaveOptions;
+    AddOption(ricochet);
+
+    DK2ML_Option friendlyHeader{};
+    friendlyHeader.structSize = sizeof(DK2ML_Option);
+    friendlyHeader.type = DK2ML_OPTION_HEADER;
+    friendlyHeader.label = "Friendly fire";
+    AddOption(friendlyHeader);
+
+    DK2ML_Option friendly{};
+    friendly.structSize = sizeof(DK2ML_Option);
+    friendly.type = DK2ML_OPTION_BOOL;
+    friendly.label = "Friendly fire (teammates)";
+    friendly.tooltip = "Bullets also hit teammates on the shooter's side, with the damage the shot has left";
+    friendly.value = &g_uiFriendlyFire;
+    friendly.onChange = SaveOptions;
+    AddOption(friendly);
+
+    DK2ML_Option civilians{};
+    civilians.structSize = sizeof(DK2ML_Option);
+    civilians.type = DK2ML_OPTION_BOOL;
+    civilians.label = "Friendly fire hits hostages/civilians";
+    civilians.tooltip = "Friendly fire also damages hostages, civilians and rescued people";
+    civilians.value = &g_uiFriendlyCivilians;
+    civilians.onChange = SaveOptions;
+    AddOption(civilians);
+
+    DK2ML_Option hvt{};
+    hvt.structSize = sizeof(DK2ML_Option);
+    hvt.type = DK2ML_OPTION_BOOL;
+    hvt.label = "Friendly fire hits enemy HVTs";
+    hvt.tooltip = "Apply FHB friendly-fire damage to enemy HVT VIPs (standing targets; crouched/surrendered targets obey stance rules)";
+    hvt.value = &g_uiFriendlyHvt;
+    hvt.onChange = SaveOptions;
+    AddOption(hvt);
+
+    DK2ML_Option friendlyDistance{};
+    friendlyDistance.structSize = sizeof(DK2ML_Option);
+    friendlyDistance.type = DK2ML_OPTION_FLOAT;
+    friendlyDistance.label = "Friendly fire safety distance (m)";
+    friendlyDistance.tooltip = "Teammates within this distance of the shooter cannot be hit by friendly fire";
+    friendlyDistance.value = &g_uiFriendlyDistance;
+    friendlyDistance.min = 0.0f;
+    friendlyDistance.max = 2.5f;
+    friendlyDistance.format = "%.2f m";
+    friendlyDistance.onChange = SaveOptions;
+    AddOption(friendlyDistance);
+
+    DK2ML_Option soundHeader{};
+    soundHeader.structSize = sizeof(DK2ML_Option);
+    soundHeader.type = DK2ML_OPTION_HEADER;
+    soundHeader.label = "Sound";
+    AddOption(soundHeader);
+
+    DK2ML_Option soundEnabled{};
+    soundEnabled.structSize = sizeof(DK2ML_Option);
+    soundEnabled.type = DK2ML_OPTION_BOOL;
+    soundEnabled.label = "Enable FHB sound effects";
+    soundEnabled.tooltip = "Play FHB material hits, armor blocks, ricochets and near-miss whiz sounds";
+    soundEnabled.value = &g_uiSoundEnabled;
+    soundEnabled.onChange = SaveOptions;
+    AddOption(soundEnabled);
+
+    DK2ML_Option soundRange{};
+    soundRange.structSize = sizeof(DK2ML_Option);
+    soundRange.type = DK2ML_OPTION_INT;
+    soundRange.label = "Friendly hearing range (m)";
+    soundRange.tooltip = "Play FHB sounds only within this distance of a living friendly trooper (7-50 m)";
+    soundRange.value = &g_uiFriendlyRange;
+    soundRange.min = 7.0f;
+    soundRange.max = 50.0f;
+    soundRange.format = "%d m";
+    soundRange.onChange = SaveOptions;
+    AddOption(soundRange);
+
+    DK2ML_Option aiHeader{};
+    aiHeader.structSize = sizeof(DK2ML_Option);
+    aiHeader.type = DK2ML_OPTION_HEADER;
+    aiHeader.label = "AI reactions";
+    AddOption(aiHeader);
+
+    DK2ML_Option cover{}; 
+    cover.structSize = sizeof(DK2ML_Option);
+    cover.type = DK2ML_OPTION_BOOL;
+    cover.label = "Enable new AI reactions";
+    cover.tooltip = "Master switch for cover return fire, suppression, crouch and door ambush";
+    cover.value = &g_uiAiCover;
+    cover.onChange = SaveOptions;
+    AddOption(cover);
+
+    DK2ML_Option coverChance{};
+    coverChance.structSize = sizeof(DK2ML_Option);
+    coverChance.type = DK2ML_OPTION_INT;
+    coverChance.label = "Cover reaction chance (%)";
+    coverChance.value = &g_uiAiChance;
+    coverChance.min = 0.0f;
+    coverChance.max = 100.0f;
+    coverChance.format = "%d%%";
+    coverChance.onChange = SaveOptions;
+    AddOption(coverChance);
+
+    DK2ML_Option coverDelay{};
+    coverDelay.structSize = sizeof(DK2ML_Option);
+    coverDelay.type = DK2ML_OPTION_INT;
+    coverDelay.label = "Cover reaction delay (ms)";
+    coverDelay.value = &g_uiAiDelay;
+    coverDelay.min = 200.0f;
+    coverDelay.max = 3000.0f;
+    coverDelay.format = "%d ms";
+    coverDelay.onChange = SaveOptions;
+    AddOption(coverDelay);
+
+    DK2ML_Option coverRange{};
+    coverRange.structSize = sizeof(DK2ML_Option);
+    coverRange.type = DK2ML_OPTION_INT;
+    coverRange.label = "Cover reaction range (m)";
+    coverRange.value = &g_uiAiRange;
+    coverRange.min = 15.0f;
+    coverRange.max = 60.0f;
+    coverRange.format = "%d m";
+    coverRange.onChange = SaveOptions;
+    AddOption(coverRange);
+
+    DK2ML_Option memory{};
+    memory.structSize = sizeof(DK2ML_Option);
+    memory.type = DK2ML_OPTION_INT;
+    memory.label = "Last position memory (ms)";
+    memory.tooltip = "Stop blind fire after this long without a new sound";
+    memory.value = &g_uiAiMemory;
+    memory.min = 500.0f;
+    memory.max = 10000.0f;
+    memory.format = "%d ms";
+    memory.onChange = SaveOptions;
+    AddOption(memory);
+
+    DK2ML_Option layers{};
+    layers.structSize = sizeof(DK2ML_Option);
+    layers.type = DK2ML_OPTION_INT;
+    layers.label = "Max cover layers";
+    layers.tooltip = "Do not react if the shot crossed more than this many surfaces";
+    layers.value = &g_uiAiLayers;
+    layers.min = 1.0f;
+    layers.max = 4.0f;
+    layers.format = "%d";
+    layers.onChange = SaveOptions;
+    AddOption(layers);
+
+    DK2ML_Option suppressOpen{};
+    suppressOpen.structSize = sizeof(DK2ML_Option);
+    suppressOpen.type = DK2ML_OPTION_BOOL;
+    suppressOpen.label = "Suppress without cover";
+    suppressOpen.tooltip = "Near misses with no penetrated surface (for example through smoke) can trigger return fire";
+    suppressOpen.value = &g_uiAiSuppressOpen;
+    suppressOpen.onChange = SaveOptions;
+    AddOption(suppressOpen);
+
+    DK2ML_Option doorChance{};
+    doorChance.structSize = sizeof(DK2ML_Option);
+    doorChance.type = DK2ML_OPTION_INT;
+    doorChance.label = "Door ambush chance (%)";
+    doorChance.tooltip = "Chance a guard near a closed door fires through it at a heard trooper";
+    doorChance.value = &g_uiAiDoorChance;
+    doorChance.min = 0.0f;
+    doorChance.max = 100.0f;
+    doorChance.format = "%d%%";
+    doorChance.onChange = SaveOptions;
+    AddOption(doorChance);
+
+    DK2ML_Option doorRadius{};
+    doorRadius.structSize = sizeof(DK2ML_Option);
+    doorRadius.type = DK2ML_OPTION_INT;
+    doorRadius.label = "Door ambush radius (m)";
+    doorRadius.value = &g_uiAiDoorRadius;
+    doorRadius.min = 2.0f;
+    doorRadius.max = 12.0f;
+    doorRadius.format = "%d m";
+    doorRadius.onChange = SaveOptions;
+    AddOption(doorRadius);
+
+    DK2ML_Option armorHeader{};
+    armorHeader.structSize = sizeof(DK2ML_Option);
+    armorHeader.type = DK2ML_OPTION_HEADER;
+    armorHeader.label = "Armor penetration";
+    AddOption(armorHeader);
+
+    DK2ML_Option armorEnabled{};
+    armorEnabled.structSize = sizeof(DK2ML_Option);
+    armorEnabled.type = DK2ML_OPTION_BOOL;
+    armorEnabled.label = "Enable armor penetration";
+    armorEnabled.tooltip = "Master switch for armor penetration, shield blocking, blunt damage and limb damage fallback";
+    armorEnabled.value = &g_settings.armorEnabled;
+    armorEnabled.onChange = SaveArmorOptions;
+    AddOption(armorEnabled);
+
+    DK2ML_Option armorPenetrationEnabled{};
+    armorPenetrationEnabled.structSize = sizeof(DK2ML_Option);
+    armorPenetrationEnabled.type = DK2ML_OPTION_BOOL;
+    armorPenetrationEnabled.label = "Enable penetration roll";
+    armorPenetrationEnabled.tooltip = "When off, blocked armor never converts to penetration";
+    armorPenetrationEnabled.value = &g_settings.armorPenetrationEnabled;
+    armorPenetrationEnabled.onChange = SaveArmorOptions;
+    AddOption(armorPenetrationEnabled);
+
+    DK2ML_Option armorBluntEnabled{};
+    armorBluntEnabled.structSize = sizeof(DK2ML_Option);
+    armorBluntEnabled.type = DK2ML_OPTION_BOOL;
+    armorBluntEnabled.label = "Enable blunt damage";
+    armorBluntEnabled.tooltip = "Blocked hits still deal blunt-through-armor damage";
+    armorBluntEnabled.value = &g_settings.armorBluntEnabled;
+    armorBluntEnabled.onChange = SaveArmorOptions;
+    AddOption(armorBluntEnabled);
+
+    DK2ML_Option armorHelmetEnabled{};
+    armorHelmetEnabled.structSize = sizeof(DK2ML_Option);
+    armorHelmetEnabled.type = DK2ML_OPTION_BOOL;
+    armorHelmetEnabled.label = "Enable helmet protection";
+    armorHelmetEnabled.tooltip = "Use the helmet's 360-degree ProtectionArc";
+    armorHelmetEnabled.value = &g_settings.armorHelmetEnabled;
+    armorHelmetEnabled.onChange = SaveArmorOptions;
+    AddOption(armorHelmetEnabled);
+
+    DK2ML_Option armorPenalty{};
+    armorPenalty.structSize = sizeof(DK2ML_Option);
+    armorPenalty.type = DK2ML_OPTION_BOOL;
+    armorPenalty.label = "Apply armor damage penalty";
+    armorPenalty.tooltip = "Reduce damage when penetration is lower than the armour level";
+    armorPenalty.value = &g_settings.armorDamagePenalty;
+    armorPenalty.onChange = SaveArmorOptions;
+    AddOption(armorPenalty);
+
+    static const char* const armorPresetChoices[] = {"vanilla", "realistic", "hardcore", "custom"};
+    DK2ML_Option armorPreset{};
+    armorPreset.structSize = sizeof(DK2ML_Option);
+    armorPreset.type = DK2ML_OPTION_CHOICE;
+    armorPreset.label = "Armor penetration preset";
+    armorPreset.value = &g_settings.armorPreset;
+    armorPreset.choices = armorPresetChoices;
+    armorPreset.choiceCount = 4;
+    armorPreset.onChange = SaveArmorOptions;
+    AddOption(armorPreset);
+
+    DK2ML_Option armorUseAmmo{};
+    armorUseAmmo.structSize = sizeof(DK2ML_Option);
+    armorUseAmmo.type = DK2ML_OPTION_BOOL;
+    armorUseAmmo.label = "Use ammo armor penetration";
+    armorUseAmmo.tooltip = "Read ArmorPenetration from the ammunition; fall back to caliber armor_ap when absent";
+    armorUseAmmo.value = &g_settings.armorUseAmmoAp;
+    armorUseAmmo.onChange = SaveArmorOptions;
+    AddOption(armorUseAmmo);
+
+    DK2ML_Option armorBluntThroughput{};
+    armorBluntThroughput.structSize = sizeof(DK2ML_Option);
+    armorBluntThroughput.type = DK2ML_OPTION_FLOAT;
+    armorBluntThroughput.label = "Blunt throughput";
+    armorBluntThroughput.tooltip = "Damage fraction passed through armour on a blocked hit (0-0.30)";
+    armorBluntThroughput.value = &g_settings.armorBluntThroughput;
+    armorBluntThroughput.min = 0.0f;
+    armorBluntThroughput.max = 0.30f;
+    armorBluntThroughput.format = "%.3f";
+    armorBluntThroughput.onChange = SaveArmorOptions;
+    AddOption(armorBluntThroughput);
+
+    DK2ML_Option armorBluntScale{};
+    armorBluntScale.structSize = sizeof(DK2ML_Option);
+    armorBluntScale.type = DK2ML_OPTION_FLOAT;
+    armorBluntScale.label = "Blunt damage scale";
+    armorBluntScale.tooltip = "User multiplier for torso blunt damage";
+    armorBluntScale.value = &g_settings.armorBluntScale;
+    armorBluntScale.min = 0.0f;
+    armorBluntScale.max = 3.0f;
+    armorBluntScale.format = "%.2f";
+    armorBluntScale.onChange = SaveArmorOptions;
+    AddOption(armorBluntScale);
+
+    DK2ML_Option armorLimbEnabled{};
+    armorLimbEnabled.structSize = sizeof(DK2ML_Option);
+    armorLimbEnabled.type = DK2ML_OPTION_BOOL;
+    armorLimbEnabled.label = "Enable limb damage";
+    armorLimbEnabled.tooltip = "Non-critical hits that do not reach armour are treated as limb hits";
+    armorLimbEnabled.value = &g_settings.armorLimbDamageEnabled;
+    armorLimbEnabled.onChange = SaveArmorOptions;
+    AddOption(armorLimbEnabled);
+
+    DK2ML_Option armorLimbPercent{};
+    armorLimbPercent.structSize = sizeof(DK2ML_Option);
+    armorLimbPercent.type = DK2ML_OPTION_FLOAT;
+    armorLimbPercent.label = "Limb damage percent";
+    armorLimbPercent.tooltip = "Damage percentage for non-critical hits that do not reach armour (default 60%)";
+    armorLimbPercent.value = &g_settings.armorLimbDamagePercent;
+    armorLimbPercent.min = 0.0f;
+    armorLimbPercent.max = 100.0f;
+    armorLimbPercent.format = "%.0f%%";
+    armorLimbPercent.onChange = SaveArmorOptions;
+    AddOption(armorLimbPercent);
+
+    DK2ML_Option armorUnarmoredCoverage{};
+    armorUnarmoredCoverage.structSize = sizeof(DK2ML_Option);
+    armorUnarmoredCoverage.type = DK2ML_OPTION_FLOAT;
+    armorUnarmoredCoverage.label = "Unarmored coverage percent";
+    armorUnarmoredCoverage.tooltip = "Unarmored targets: chance that a non-critical hit uses the limb fallback (default 40%)";
+    armorUnarmoredCoverage.value = &g_settings.armorUnarmoredCoveragePercent;
+    armorUnarmoredCoverage.min = 0.0f;
+    armorUnarmoredCoverage.max = 100.0f;
+    armorUnarmoredCoverage.format = "%.0f%%";
+    armorUnarmoredCoverage.onChange = SaveArmorOptions;
+    AddOption(armorUnarmoredCoverage);
+
+    static const char* const armorModeChoices[] = {"auto", "manual"};
+    DK2ML_Option armorRefMode{};
+    armorRefMode.structSize = sizeof(DK2ML_Option);
+    armorRefMode.type = DK2ML_OPTION_CHOICE;
+    armorRefMode.label = "Armor reference max mode";
+    armorRefMode.value = &g_uiArmorRefMode;
+    armorRefMode.choices = armorModeChoices;
+    armorRefMode.choiceCount = 2;
+    armorRefMode.onChange = SaveArmorOptions;
+    AddOption(armorRefMode);
+
+    DK2ML_Option helmetRefMode{};
+    helmetRefMode.structSize = sizeof(DK2ML_Option);
+    helmetRefMode.type = DK2ML_OPTION_CHOICE;
+    helmetRefMode.label = "Helmet reference max mode";
+    helmetRefMode.value = &g_uiHelmetRefMode;
+    helmetRefMode.choices = armorModeChoices;
+    helmetRefMode.choiceCount = 2;
+    helmetRefMode.onChange = SaveArmorOptions;
+    AddOption(helmetRefMode);
+
+    DK2ML_Option armorDebugLog{};
+    armorDebugLog.structSize = sizeof(DK2ML_Option);
+    armorDebugLog.type = DK2ML_OPTION_BOOL;
+    armorDebugLog.label = "Log armor decisions";
+    armorDebugLog.tooltip = "Write thr, pen, p, roll, base and final damage to dk2ml.log";
+    armorDebugLog.value = &g_settings.armorDebugLog;
+    armorDebugLog.onChange = SaveArmorOptions;
+    AddOption(armorDebugLog);
+
+    DK2ML_Option editor{};
+    editor.structSize = sizeof(DK2ML_Option);
+    editor.type = DK2ML_OPTION_BUTTON;
+    editor.label = "Open the settings editor";
+    editor.tooltip = "Chances per caliber and material, surfaces, attenuation, breakage";
+    editor.onChange = OpenEditor;
+    AddOption(editor);
+
+    DK2ML_Option resetArmor{};
+    resetArmor.structSize = sizeof(DK2ML_Option);
+    resetArmor.type = DK2ML_OPTION_BUTTON;
+    resetArmor.label = "Reset armor settings to default";
+    resetArmor.onChange = ResetArmorToDefaults;
+    AddOption(resetArmor);
+
+    DK2ML_Option resetArmorSection{};
+    resetArmorSection.structSize = sizeof(DK2ML_Option);
+    resetArmorSection.type = DK2ML_OPTION_BUTTON;
+    resetArmorSection.label = "Reset armor UI/log section";
+    resetArmorSection.onChange = ResetArmorSection;
+    AddOption(resetArmorSection);
+
+    DK2ML_Option folder{};
+    folder.structSize = sizeof(DK2ML_Option);
+    folder.type = DK2ML_OPTION_BUTTON;
+    folder.label = "Open settings folder";
+    folder.onChange = OpenSettingsFolder;
+    AddOption(folder);
+}
+
+void ResolvePaths(const DK2ML_PluginInfo* info)
+{
+    g_modDir = (info && info->modDir) ? info->modDir : L"";
+    pen::g_soundModRoot = g_modDir;
+    const wchar_t* dir = g_api->GetConfigDir();
+    if (dir && *dir) {
+        g_configDir = dir;
+    }
+    if (!g_configDir.empty()) {
+        g_configFile = g_configDir + L"penetration.ini";
+    }
+}
+
+std::string ReadTextFile(const std::wstring& path)
+{
+    std::ifstream file(std::filesystem::path(path), std::ios::binary);
+    return file ? std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>()) : std::string();
+}
+
+uint64_t DefaultsHash()
+{
+    uint64_t hash = 1469598103934665603ull;
+    for (size_t i = 0; i < kDefaultIniSize; ++i) {
+        hash ^= kDefaultIni[i];
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+std::string StoredDefaultsHash(const std::string& text)
+{
+    const std::string key = "defaults_hash=";
+    size_t at = text.find(key);
+    if (at == std::string::npos) {
+        return std::string();
+    }
+    at += key.size();
+    size_t end = text.find_first_of("\r\n", at);
+    return text.substr(at, end == std::string::npos ? std::string::npos : end - at);
+}
+
+void BackupAndResetDefaults()
+{
+    if (g_configFile.empty()) {
+        return;
+    }
+    const std::filesystem::path file(g_configFile);
+    const std::filesystem::path backupDir = file.parent_path() / L"backups";
+    std::error_code ec;
+    std::filesystem::create_directories(backupDir, ec);
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    wchar_t name[96]{};
+    swprintf_s(name, L"penetration-%04d%02d%02d-%02d%02d%02d.ini", now.wYear, now.wMonth, now.wDay, now.wHour,
+               now.wMinute, now.wSecond);
+    const std::filesystem::path backup = backupDir / name;
+    CopyFileW(file.c_str(), backup.c_str(), FALSE);
+    FILE* out = _wfopen(g_configFile.c_str(), L"wb");
+    if (out) {
+        fwrite(kDefaultIni, 1, static_cast<size_t>(kDefaultIniSize), out);
+        fclose(out);
+    }
+    g_api->Log("defaults changed: backed up user config to %ls and restored defaults", backup.c_str());
+}
+
+bool LoadSettings()
+{
+    g_settings = cfg::Settings{};
+    bool exists =
+        !g_configFile.empty() && GetFileAttributesW(g_configFile.c_str()) != INVALID_FILE_ATTRIBUTES;
+    const uint64_t currentHash = DefaultsHash();
+    if (exists) {
+        const std::string text = ReadTextFile(g_configFile);
+        const std::string stored = StoredDefaultsHash(text);
+        if (!stored.empty() && stored != std::to_string(currentHash)) {
+            BackupAndResetDefaults();
+        }
+    }
+    if (exists) {
+        if (!cfg::Load(g_configFile, &g_settings)) {
+            g_api->Log("cannot read %ls", g_configFile.c_str());
+            return false;
+        }
+    } else {
+        // First start, or the settings file was deleted: write the defaults the DLL carries and use them, so the mod
+        // never starts with no rules at all.
+        bool written = false;
+        if (!g_configFile.empty()) {
+            FILE* file = _wfopen(g_configFile.c_str(), L"wb");
+            if (file) {
+                const size_t size = static_cast<size_t>(kDefaultIniSize);
+                written = fwrite(kDefaultIni, 1, size, file) == size;
+                fclose(file);
+            }
+        }
+        const std::string defaults(reinterpret_cast<const char*>(kDefaultIni),
+                                   static_cast<size_t>(kDefaultIniSize));
+        if (!cfg::Parse(defaults, &g_settings)) {
+            g_api->Log("the shipped defaults are malformed: %s", g_settings.error.c_str());
+            return false;
+        }
+        g_api->Log(written ? "created %ls from the shipped defaults"
+                           : "no settings folder: using the shipped defaults in memory",
+                   g_configFile.empty() ? L"?" : g_configFile.c_str());
+    }
+    if (!g_settings.error.empty()) {
+        g_api->Log("%ls: %s", g_configFile.empty() ? L"defaults" : g_configFile.c_str(), g_settings.error.c_str());
+        return false;
+    }
+    if (!g_configFile.empty()) {
+        const std::wstring hash = std::to_wstring(DefaultsHash());
+        WritePrivateProfileStringW(L"general", L"defaults_hash", hash.c_str(), g_configFile.c_str());
+    }
+    return true;
+}
+
+void OnMapLoaded(const DK2ML_Event*, void*)
+{
+    pen::ResetAllState();
+}
+
+void OnGuiLoaded(const DK2ML_Event*, void*)
+{
+    // GUI_LOADED fires again when the game restarts itself in place (the Mods menu's restart option). Nothing of the
+    // previous run of that GUI is valid any more.
+    pen::ResetAllState();
+    if (g_api) {
+        g_api->Log("game GUI reloaded: bullet state reset");
+    }
+}
+
+void OnFrame(const DK2ML_Event* event, void*)
+{
+    ReloadArmorSettingsIfChanged();
+    if (event) {
+        pen::OnGameFrame();
+    }
+    if (!event || event->newState != g::StateRunning.Get()) {
+        return;
+    }
+    pen::SpawnPendingFx();
+}
+
+cfg::Settings* PluginSettings()
+{
+    return &g_settings;
+}
+
+} // namespace
+
+DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* info)
+{
+    if (!api || api->apiVersion < 1) {
+        return 1;
+    }
+    g_api = api;
+    pen::g_api = api;
+    ::SetPenSettings(PluginSettings());
+    ::SetPenWallPenCompat(PluginSettings()->compatWallPen);
+
+    LARGE_INTEGER tick{};
+    QueryPerformanceCounter(&tick);
+    pen::g_seed = static_cast<uint32_t>(tick.LowPart) ^ static_cast<uint32_t>(GetCurrentProcessId());
+
+    if (!dk2ml::ResolveAll(api)) {
+        return 2; // every missing name was logged by ResolveAll
+    }
+    if (!g::ValidateLayouts(api)) {
+        return 3;
+    }
+    if (g_api && !g::HumanTryShootingFirearm.Resolved()) {
+        g_api->Log("AI reactions disabled: AI::Human_TryShootingFirearm is missing in this game build");
+    }
+
+    ResolvePaths(info);
+    if (!LoadSettings()) {
+        return 4;
+    }
+    WriteArmorSettingsIfMissing();
+
+    g_uiEnabled = g_settings.enabled;
+    g_uiBulletDamageChoice = BulletDamageChoiceFromValue(g_settings.bulletDamageMultiplier);
+    g_uiDebug = g_settings.debug;
+    g_uiRicochet = g_settings.ricochet;
+    g_uiFriendlyFire = g_settings.friendlyFire;
+    g_uiFriendlyCivilians = g_settings.friendlyFireCivilians;
+    g_uiFriendlyHvt = g_settings.friendlyFireHvt;
+    g_uiFriendlyDistance = g_settings.friendlyMinDistance;
+    g_uiSoundEnabled = g_settings.sounds.enabled;
+    g_uiFriendlyRange = static_cast<int>(std::round(g_settings.sounds.friendlyRange));
+    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
+    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    g_uiAiCover = g_settings.aiCoverReaction;
+    g_uiAiChance = g_settings.aiCoverChance;
+    g_uiAiDelay = g_settings.aiCoverDelayMs;
+    g_uiAiRange = g_settings.aiCoverRange;
+    g_uiAiMemory = g_settings.aiTargetMemoryMs;
+    g_uiAiLayers = g_settings.aiMaxLayers;
+    g_uiAiSuppressOpen = g_settings.aiSuppressOpenAir;
+    g_uiAiDoorChance = g_settings.aiDoorChance;
+    g_uiAiDoorRadius = g_settings.aiDoorRadius;
+    g_uiAiSupport = g_settings.aiSupportChance;
+    g_uiAiSupportRadius = g_settings.aiSupportRadius;
+    g_uiArmorRefMode = g_settings.armorReferenceAuto ? 0 : 1;
+    g_uiHelmetRefMode = g_settings.helmetReferenceAuto ? 0 : 1;
+
+    if (g_settings.safeMode) {
+        api->Log("SAFE MODE: no hooks, no options and no events are installed; nothing can change how the game runs");
+        return 0;
+    }
+
+    // Triview Assault ships its own native DLL and replaces the aiming/firing path. When it is in the process, keep
+    // this plugin to surface penetration only: no human hit-flag changes and no client damage hook, so the two do not
+    // fight over the same shot.
+    bool triview = false;
+    if (g_settings.compatTriview) {
+        triview = GetModuleHandleA("dk2_triview.dll") != nullptr;
+        if (triview) {
+            g_settings.humanMode = 0;
+            g_settings.shieldBlocks = false;
+            g_settings.friendlyFire = false;
+            g_uiFriendlyFire = false;
+            api->Log("Triview Assault detected: compatibility mode (surface penetration only)");
+        }
+    }
+
+    bool hooks = true;
+    bool armorHookReady = false;
+    if (g_settings.hookBullet) {
+        hooks = dk2ml::Hook(api, g::Fire, pen::FirePre, pen::FirePost) &&
+                dk2ml::Hook(api, g::Raycast, pen::RayPre, pen::RayPost);
+        // The game's own bullet filter decides whether a teammate can be hit at all. Friendly fire needs this hook:
+        // after the filter rejects a same-side body, it keeps it, and the game applies the damage as for any other hit.
+        if (hooks && !dk2ml::Hook(api, g::BulletFilter, pen::BulletFilterPre)) {
+            api->Log("could not hook the bullet filter; friendly fire is unavailable");
+        }
+    }
+    if (hooks && g_settings.hookDamage) {
+        hooks = dk2ml::Hook(api, g::TakeDamage, pen::DamagePre);
+        // The client damage path is where the game walks a shot through the people it hit; a shield carrier must
+        // also protect whoever stands behind it. Triview takes over that path, so it is not hooked in compat mode.
+    if (hooks && !triview && g::ClientTakeDamage.Resolved() &&
+        !dk2ml::Hook(api, g::ClientTakeDamage, pen::ClientDamagePre)) {
+        api->Log("could not hook the client damage path; shield carriers will not cover the target behind");
+    }
+    if (hooks && g_settings.armorEnabled) {
+        if (!g::EntityTakeDamage.Resolved() ||
+            !dk2ml::Hook(api, g::EntityTakeDamage, pen::EntityDamagePre)) {
+            api->Log("armor penetration module: Entity_Server::TakeDamage is unavailable; native armor stays unchanged");
+        } else {
+            armorHookReady = true;
+        }
+        if (!g::ArmorTakeDamage.Resolved() ||
+            !dk2ml::Hook(api, g::ArmorTakeDamage, pen::ArmorDamagePre, pen::ArmorDamagePost)) {
+            armorHookReady = false;
+            api->Log("armor penetration module: Armor::TakeDamage hook failed; native armor stays unchanged");
+        }
+    }
+    }
+    if (hooks && g::EmitAudible.Resolved() &&
+        !dk2ml::Hook(api, g::EmitAudible, pen::DoorSoundPre, pen::DoorSoundPost)) {
+        api->Log("could not hook AI::EmitAudible; door ambushes are unavailable");
+    }
+    if (hooks && g::EmitAudibleForOthers.Resolved() &&
+        !dk2ml::Hook(api, g::EmitAudibleForOthers, pen::DoorSoundPre, pen::DoorSoundPost)) {
+        api->Log("could not hook AI::EmitAudibleForOthers; some door sounds are unavailable");
+    }
+    if (hooks && g::BrainThink.Resolved() &&
+        !dk2ml::Hook(api, g::BrainThink, pen::BrainThinkPre)) {
+        api->Log("could not hook AI::BrainNPC::Think; cover reactions are unavailable");
+    }
+    if (hooks && g::ActionBreacherShotgun.Resolved() && g::ActionWP_GetOwner.Resolved() &&
+        !dk2ml::Hook(api, g::ActionBreacherShotgun, pen::ActionBreacherPre)) {
+        api->Log("could not hook ActionWP_Server::ActionBreacherShotgun");
+    }
+    if (hooks && g::ActionBreacherShotgunEnd.Resolved() && g::ActionWP_GetOwner.Resolved() &&
+        !dk2ml::Hook(api, g::ActionBreacherShotgunEnd, pen::ActionBreacherEndPre)) {
+        api->Log("could not hook ActionWP_Server::ActionBreacherShotgunEnd");
+    }
+    if (!hooks) {
+        api->Log("could not install a game callback");
+        return 5;
+    }
+    api->Log("callbacks: bullet=%d damage=%d options=%d effects=%d", g_settings.hookBullet ? 1 : 0,
+             g_settings.hookDamage ? 1 : 0, g_settings.options ? 1 : 0, g_settings.effects ? 1 : 0);
+    if (g_settings.friendlyFire) {
+        const bool filter = g::Human_humanType.Resolved() && g::Entity_health.Resolved();
+        api->Log("friendly fire: on (bullet filter %s)", filter ? "ready" : "missing a symbol");
+        if (!filter) {
+            api->Log("friendly fire: the body fields are missing in this build; teammates stay unhittable");
+        }
+    } else {
+        api->Log("friendly fire: off");
+    }
+
+    // The frame event is only needed for the penetration effects. Without it the plugin touches nothing per frame,
+    // which is the first thing to switch off when the game stops accepting input after an in-game restart.
+    if (g_settings.effects) {
+        if (!dk2ml::On(api, DK2ML_EVENT_FRAME, OnFrame)) {
+            api->Log("could not subscribe to the frame event (penetration effects need it)");
+            return 6;
+        }
+    } else {
+        api->Log("frame callback not installed (effects=0)");
+    }
+    if (!dk2ml::On(api, DK2ML_EVENT_MAP_LOADED, OnMapLoaded) ||
+        !dk2ml::On(api, DK2ML_EVENT_GUI_LOADED, OnGuiLoaded)) {
+        api->Log("could not subscribe to the map and GUI events");
+        return 6;
+    }
+    if (g_settings.effects && (!g::ParticleTemplate.Resolved() || !g::SpawnParticles.Resolved() ||
+                               !g::g_pRenderer.Resolved() || !g::g_pObjectLibrary.Resolved())) {
+        api->Log("penetration effects are unavailable in this game build (particle symbols missing)");
+    }
+
+    if (g_settings.options) {
+        AddOptions();
+    } else {
+        api->Log("settings screen disabled by penetration.ini (options=0)");
+    }
+    api->Log("settings: %ls", g_configFile.empty() ? L"(no settings folder)" : g_configFile.c_str());
+    if (g_settings.debug) {
+        // A quick proof that the ammo rules resolve the way the editor shows them.
+        const char* probes[] = {"556FMJM855_M4",
+                                "762FMJM80_M240B_HRT",
+                                "12GAFosterTypeSlug_M870_HRT",
+                                "919FMJM882_Mp5ASMG_HRT",
+                                "50FMJM1022LR_M82A1",
+                                "300WMFMJMk248Mod1_M24_HRT",
+                                "HRT_NeedlePrick_Taser",
+                                nullptr};
+        for (int i = 0; probes[i]; ++i) {
+            const int caliber = g_settings.CaliberForAmmo(probes[i]);
+            api->Log("ammo probe %s -> %s", probes[i], g_settings.calibers[caliber].name.c_str());
+        }
+    }
+    if (const wchar_t* gameDir = api->GetGameDir()) {
+        pen::LoadEquipmentSoundRadii(gameDir);
+        pen::LoadArmorReferenceMaxima(gameDir);
+    }
+    if (g_settings.armorEnabled) {
+        if (g_settings.debug || g_settings.armorDebugLog) {
+            api->Log("armor reference max: auto torso=%.1f helmet=%.1f, effective torso=%.1f helmet=%.1f",
+                     pen::AutoArmorReferenceMax, pen::AutoHelmetReferenceMax, pen::ArmorReferenceMax(false),
+                     pen::ArmorReferenceMax(true));
+        }
+        api->Log("armor module active: entityHook=%d autoRef torso=%.1f helmet=%.1f debugLog=%d",
+                 armorHookReady ? 1 : 0, pen::AutoArmorReferenceMax, pen::AutoHelmetReferenceMax,
+                 g_settings.armorDebugLog ? 1 : 0);
+        pen::RunArmorAcceptanceTests();
+    }
+    if (g_settings.sounds.enabled) {
+        api->Log("sounds: enabled=1 hash=%d idValid=%d direct=%d queued=%d registerPath=%d wall=%s wood=%s metal=%s fence=%s "
+                 "thickmetal=%s armorsteel=%s human=%s armor=%s ricochet=%s near_miss=%s radius=%.2f "
+                 "friendly_range=%.2f near_miss_friendly_only=%d near_miss_random=%d material_volume=%.2f material_full=%.1f "
+                 "material_fade=%.1f material_min=%.2f",
+                 g::HashedStringCtor.Resolved() ? 1 : 0, g::SoundIDValid.Resolved() ? 1 : 0,
+                 g::SoundPlay.Resolved() ? 1 : 0, g::SoundQueuePlay.Resolved() ? 1 : 0,
+                 g::CreateSoundEntry.Resolved() ? 1 : 0,
+                 g_settings.sounds.wall.c_str(), g_settings.sounds.wood.c_str(), g_settings.sounds.metal.c_str(),
+                 g_settings.sounds.fence.c_str(), g_settings.sounds.thickmetal.c_str(),
+                 g_settings.sounds.armorsteel.c_str(), g_settings.sounds.human.c_str(),
+                 g_settings.sounds.armor.c_str(), g_settings.sounds.ricochet.c_str(),
+                 g_settings.sounds.nearMiss.c_str(), g_settings.sounds.nearMissRadius,
+                 g_settings.sounds.friendlyRange, g_settings.sounds.nearMissFriendlyOnly ? 1 : 0,
+                 g_settings.sounds.nearMissRandom ? 1 : 0,
+                 g_settings.sounds.materialVolume, g_settings.sounds.materialFullDistance,
+                 g_settings.sounds.materialFadeDistance, g_settings.sounds.materialMinVolume);
+    }
+    api->Log("ready: %d caliber group(s), %d surface rule(s), up to %d obstacle(s), attenuation wall %.0f%% wood "
+             "%.0f%% metal %.0f%% fence %.0f%% human %.0f%%, effects %d",
+             static_cast<int>(g_settings.calibers.size()), static_cast<int>(g_settings.surfaces.size()),
+             g_settings.maxObstacles, g_settings.AttenuationAt(cfg::MAT_WALL, 0) * 100.0f,
+             g_settings.AttenuationAt(cfg::MAT_WOOD, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_METAL, 0) * 100.0f,
+             g_settings.AttenuationAt(cfg::MAT_FENCE, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_HUMAN, 0) * 100.0f,
+             g_settings.effects ? 1 : 0);
+    return 0;
+}

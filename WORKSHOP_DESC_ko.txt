@@ -1,0 +1,71 @@
+[b]FBI HRT Ballistics[/b] — Door Kickers 2를 위한 구경별 탄환 관통, 피해 감쇠, 실제 도탄 모드입니다.
+
+[h2]탄약 스캔과 기본값[/h2]
+모드를 설치하거나 업데이트한 뒤 Scan_Ammo.bat을 실행하거나 에디터에서 Scan ammo를 누르십시오. 게임과 창작마당 XML을 검색해 빠진 탄약과 구경을 추가합니다. Python 3가 필요합니다. FBI HRT, IOV 등 지원 모드는 기본값에 포함되며, 알 수 없는 탄약은 템플릿 이름의 구경으로 대체됩니다.
+
+[h2]개요[/h2]
+모든 탄환에는 구경 그룹이 있고 모든 표면에는 재질이 있습니다. 재질마다 관통 확률, 피해 유지율, 나무 문 파괴 여부가 정해집니다. 벽, 문, 금속, 두꺼운 벽과 엄폐물, 차량, 소품, 인체가 같은 규칙을 사용합니다.
+
+[h2]재질[/h2]
+[list]
+[*][b]wall[/b]: 콘크리트와 벽돌 벽.
+[*][b]wood[/b]: 나무 문, 판자, 가구. 나무 표면만 파괴됩니다.
+[*][b]metal[/b]: 얇은 금속 문, 격자, 금속 펜스.
+[*][b]fence[/b]: 두꺼운 벽과 엄폐물. 콘크리트·돌 바리케이드, 돌 펜스, 낮은 돌벽, 모래주머니, 대부분의 기둥.
+[*][b]thickmetal[/b]: 금속 바리케이드, 냉장고, 일반 차량, 차고 문.
+[*][b]armorsteel[/b]: 탱크, 장갑 차량, 헬리콥터. 관통할 수 없습니다.
+[*][b]human[/b]: 인체. 신체별 관통 판정이 있습니다.
+[*][b]block[/b] / [b]pass[/b]: 관통할 수 없는 차단물과 명중 목록에서 제거되는 장식물.
+[/list]
+철망과 얇은 금속 펜스는 metal, 정원 펜스는 wall, 생울타리와 에디터 전용 펜스는 분류하지 않습니다. 돌 펜스와 낮은 돌벽은 두꺼운 벽으로 처리합니다.
+
+[h2]피해와 도탄[/h2]
+[list]
+[*]피해는 재질과 통과한 층 수에 따라 감소합니다.
+[*]관통 값도 [penetration_attenuation] 표로 감소합니다.
+[*]표면을 통과할 때마다 치명타 확률에 해당 표면의 관통 확률을 곱합니다.
+[*]탄환 전체 피해 배율: X1, X1.5, X1.75, X2, X2.5, X3. 기본값은 X1.75이며 모든 탄환 피해에 적용됩니다.
+[*]도탄은 실제로 반사되는 사격입니다. 해당 거리의 일반 피해의 50%를 줍니다.
+[*]벽 파괴는 비활성화되어 있습니다. 나무 문은 충분히 맞으면 파괴되지만, 기본 브리처 샷건 동작 중에는 FHB가 파괴하지 않습니다.
+[/list]
+
+[h2]탄약[/h2]
+AP와 JHP는 구경 계열별로 나뉩니다. JHP는 장벽에 약하지만 나무 문을 더 빨리 파괴합니다. 샷건은 탄환 수에 따라 슬러그, 벅샷, 버드샷으로 분류됩니다. 알 수 없는 탄약은 템플릿 이름의 구경으로 대체됩니다.
+
+[h2]아군 피해와 HVT[/h2]
+[list]
+[*]아군 피해는 아군, 인질·민간인, HVT에 각각 설정할 수 있습니다.
+[*]아군 피해는 게임 자체의 피해 경로로 처리되어 방어구, 명중 효과, 통계가 유지됩니다.
+[/list]
+
+[h2]AI 반응[/h2]
+탄환이 엄폐물을 통과하거나 제압하면 적이 반격할 수 있습니다. 닫힌 문 근처의 경비는 대원의 소리를 듣고 문을 통해 사격할 수 있습니다. 적 하나당 활성 반응은 하나뿐입니다. WallPen이 로드되면 적 AI와 적 측 관통은 WallPen이, 플레이어 측 관통과 아군 피해는 FHB가 담당합니다.
+
+[h2]방어구 관통 및 둔상[/h2]
+방어구 모듈은 게임의 기존 커버리지 판정을 재사용하며 커버리지를 다시 굴리지 않고, 원본 방어구가 커버리지에 맞았다고 판정한 히트를 처리합니다(원본이 막았든 뚫렸든 새 확률을 적용). 몸통 방어구는 입사 방향에 따라 ProtectionArc를 선택하고(전면 90°, 나머지 270°, 360° 대체), 헬멧은 360° arc를 사용합니다. thr은 선택한 arc의 piercingProtectionLevel이고, pen은 탄약 ArmorPenetration 거리 보간이며 없으면 구경 armor_ap, 그다음 default_armor_ap로 대체합니다. 관통 확률의 P0는 realistic/custom이 15%, hardcore가 20%입니다. 구간 선형은 diff<=-5에서 0%, -5에서 0까지 0%에서 P0로, 0에서 +5까지 P0에서 50%로, +5에서 +10까지 50%에서 95%로, +10에서 +15까지 95%에서 100%로, diff>=+15에서 100%입니다. 방호 50은 NIJ III / M80, 60은 NIJ IV, 51~59는 III+/III++ 중간 등급 참고입니다. 성공 시 baseDamage×(1-reduction), 실패 시 blocked 상태로 둔상을 적용합니다. reduction=clamp((thr-pen+15)/15×0.40,0,0.40), 둔상=baseDamage×blunt_throughput×(1-clamp(thr/referenceMax,0,1)). baseDamage에는 기존 표면 유지율이 포함됩니다. 게임 내 Armor penetration 패널에서 모듈, 관통/둔상/헬멧, 피해 감소, 프리셋, 탄약 AP, 둔상 계수/배율, 몸통/헬멧 참조 모드, 판정 로그를 조정할 수 있습니다.
+
+[h2]사지 피해 대체[/h2]
+방어구를 착용한 목표에서 원본 방어구 커버리지 판정이 빗나가고(방어구 모듈이 실행되지 않고) 치명타/헤드샷도 아닌 히트는 사지 명중으로 처리되며, 피해는 "Limb damage percent" 비율이 됩니다. 방어구가 없는 목표에는 설정 가능한 무방어구 커버리지 판정을 사용합니다(기본 40%): 해당 비율의 비치명타 히트는 사지 대체가 되고 나머지는 일반 전체 피해를 받습니다. 0%로 설정하면 항상 전체 피해입니다. 기본 사지 피해는 60%입니다. 게임 내 "Armor penetration" 패널의 "Enable limb damage", "Limb damage percent", "Unarmored coverage percent"에서 조정할 수 있습니다.
+
+[h2]설정과 백업[/h2]
+메인 메뉴 → Modloader → FBI HRT Ballistics, 또는 penetration.ini를 직접 편집합니다. 게임 내 패널은 관통, 아군 피해, AI 반응으로 나뉘며 문 뒤 매복, HVT 아군 피해, 도탄 스위치가 있습니다. 에디터에서 기본값으로 되돌릴 수 있고 변경 사항은 backups 폴더에 자동 백업됩니다. 편집 후 게임을 완전히 종료하고 다시 시작하십시오.
+
+[h2]호환성과 요구 사항[/h2]
+Door Kickers 2 Modloader(dk2ml.dll, dbghelp.dll, 해당 심볼 파일)가 필요합니다. Triview Assault가 감지되면 표면 관통만 남기도록 전환합니다. WallPen과의 분담은 위와 같습니다. 다른 dk2ml 플러그인 호출도 정상적으로 전달됩니다.
+
+[h2]알려진 문제[/h2]
+[list]
+[*]벽 파괴는 아직 구현되지 않아 벽이 그대로 유지됩니다.
+[/list]
+
+[h2]제작[/h2]
+구경별 벽과 나무 문 확률은 Wall Penetrating을 참고했습니다. 플러그인, 설정 생성기, 에디터는 DeepSeek Harness로 개발했습니다.
+
+Door Kickers 2 1.15(game version 115), dk2ml v2.0.2용.
+
+[h2]Links[/h2]
+[list]
+[*][url=https://github.com/gabrweu/doorkickers-modloader]Door Kickers 2 Modloader[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547]Wall Penetrating[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717]Triview Assault[/url]
+[/list]

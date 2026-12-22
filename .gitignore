@@ -1,0 +1,25 @@
+# Local build output and compiler intermediates
+/_build/
+/_fhb_build*/
+/build/
+/dist/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.log
+.vs/
+.vscode/
+
+# Local/editor/user backups and temporary files
+*.bak
+*.bak-*
+*.backup
+*.old
+*.old-*
+*.tmp
+*.tmp-*
+*.rpl
+
+# Keep the shipped files under native/ and the root editor executable tracked.

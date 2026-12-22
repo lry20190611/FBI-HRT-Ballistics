@@ -1,0 +1,71 @@
+[b]FBI HRT Ballistics[/b] — calibre-based bullet penetration, damage attenuation and real ricochet for Door Kickers 2.
+
+[h2]Ammo scan and defaults[/h2]
+After installing or updating a mod, run Scan_Ammo.bat or press Scan ammo in the editor. It scans game and Workshop XML and adds missing ammunition and calibres; Python 3 is required. FBI HRT, IOV and other supported mods are covered in the shipped defaults; unknown ammunition uses the calibre named in its template.
+
+[h2]Overview[/h2]
+Every bullet has a calibre group and every surface has a material. Each material controls penetration chance, damage retention and wooden-door breakage. The same rules cover walls, doors, metal, thick walls and cover, vehicles, props and human bodies.
+
+[h2]Materials[/h2]
+[list]
+[*][b]wall[/b]: concrete and masonry.
+[*][b]wood[/b]: wooden doors, planks and furniture; only wood breaks.
+[*][b]metal[/b]: thin metal doors, grates and metal fences.
+[*][b]fence[/b]: thick walls and barriers, including concrete and stone barriers, sandbags and most pillars.
+[*][b]thickmetal[/b]: metal barricades, fridges, ordinary vehicles and garages.
+[*][b]armorsteel[/b]: tanks, armoured vehicles and helicopters; never penetrated.
+[*][b]human[/b]: bodies with their own pass-through chance.
+[*][b]block[/b] / [b]pass[/b]: impassable blockers and non-blocking trim.
+[/list]
+Chain-link and thin metal fences use metal; garden fences use wall; green hedges and editor-only fences remain unclassified. Stone fences and low stone walls count as thick walls.
+
+[h2]Damage and ricochet[/h2]
+[list]
+[*]Damage is reduced by material and by each crossed layer.
+[*]Armor penetration is attenuated by the [penetration_attenuation] table.
+[*]Critical chance is multiplied by the penetration probability of every crossed surface.
+[*]Bullet damage multiplier: X1, X1.5, X1.75, X2, X2.5 or X3; default X1.75. It applies to all bullet damage.
+[*]Ricochet is a real reflected shot. It deals 50% of the bullet's normal damage at that distance.
+[*]Wall breaching is disabled. Wooden doors can be broken after enough hits, except while the native breacher-shotgun action is active.
+[/list]
+
+[h2]Ammunition[/h2]
+AP and JHP loads are split by calibre family; JHP is weak against barriers but breaks wooden doors faster. Shotgun loads are grouped by pellet count: slug, buckshot and birdshot. Unknown ammunition falls back to the calibre named in its template.
+
+[h2]Friendly fire and HVTs[/h2]
+[list]
+[*]Friendly fire can hit teammates, hostages/civilians and HVTs; each has a setting.
+[*]Friendly-fire damage is applied through the game's own damage path, keeping armour, hit effects and statistics.
+[/list]
+
+[h2]AI reactions[/h2]
+After a round penetrates cover or suppresses them, enemies can return fire. Nearby guards can fire through a closed door when they hear a trooper. One active reaction per enemy. When WallPen is loaded, WallPen owns enemy AI and enemy-side penetration, while FHB handles player-side penetration and friendly fire.
+
+[h2]Armor penetration and blunt damage[/h2]
+The armour module reuses the game's native coverage roll. It does not roll coverage again; it handles a hit covered by the native armour system, whether the native result is blocked or penetrated. Torso armour selects a ProtectionArc from the incoming direction (front 90°, remaining 270°, 360° fallback); helmets use their 360° arc. The armour threshold is the selected arc's piercingProtectionLevel. Penetration is read from the ammunition's ArmorPenetration distance range, falling back to the calibre's armor_ap and then default_armor_ap. The penetration probability uses P0 = 15% for realistic/custom and 20% for hardcore, with a piecewise linear curve: 0% at diff <= -5; 0% to P0 from -5 to 0; P0 to 50% from 0 to +5; 50-95% from +5 to +10; 95-100% from +10 to +15; 100% at diff >= +15. Protection 50 is the NIJ III / M80 reference, 60 is NIJ IV, and 51-59 are III+/III++ intermediate levels. A successful roll deals baseDamage × (1 - reduction); a failed roll keeps the hit blocked and applies blunt damage through the armour. Reduction is clamp((thr - pen + 15) / 15 × 0.40, 0, 0.40), and blunt damage is baseDamage × blunt_throughput × (1 - clamp(thr / referenceMax, 0, 1)). Base damage already includes the existing surface-retention result. The in-game "Armor penetration" panel exposes the module, penetration, blunt and helmet switches, damage penalty, preset, ammo-AP source, blunt throughput/scale, torso/helmet reference modes and decision logging.
+
+[h2]Limb damage fallback[/h2]
+When an armoured target's native armour coverage roll misses and the hit is not critical, the hit is treated as a limb hit and deals the configured percentage of its damage. Targets with no armour use a configurable unarmored coverage roll (default 40%): that percentage of non-critical hits uses the limb fallback, and the rest take normal full damage. Set it to 0% for always-full damage. The default limb percentage is 60%; adjust it with the in-game "Enable limb damage", "Limb damage percent" and "Unarmored coverage percent" controls under Armor penetration.
+
+[h2]Settings and backup[/h2]
+Main menu > Modloader > FBI HRT Ballistics, or edit penetration.ini directly. The in-game panel groups penetration, friendly fire and AI reactions, including door ambush, friendly fire on HVTs and the ricochet switch. The editor can restore defaults, and changes are backed up in the backups folder. Fully restart the game after editing.
+
+[h2]Compatibility and requirements[/h2]
+Requires the Door Kickers 2 Modloader (dk2ml.dll, dbghelp.dll and the matching symbol file). Triview Assault switches to surface penetration only. WallPen shares the field as described above. Other dk2ml plugins are passed through.
+
+[h2]Known issues[/h2]
+[list]
+[*]Wall breaching is not implemented; walls stay solid.
+[/list]
+
+[h2]Credits[/h2]
+Per-calibre wall and wooden-door chances are based on Wall Penetrating. Plugin, configuration generator and editor were developed with DeepSeek Harness.
+
+Made for Door Kickers 2 1.15 (game version 115) with dk2ml v2.0.2.
+
+[h2]Links[/h2]
+[list]
+[*][url=https://github.com/gabrweu/doorkickers-modloader]Door Kickers 2 Modloader[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547]Wall Penetrating[/url]
+[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717]Triview Assault[/url]
+[/list]
