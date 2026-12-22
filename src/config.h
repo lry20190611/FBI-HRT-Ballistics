@@ -152,6 +152,7 @@ struct Settings {
     bool ricochetDamage = true;
     int ricochetDamageBase = 20;
     float ricochetDamageFraction = 0.5f;
+    float ricochetPenetrationFraction = 0.5f;
     // Shield carriers are one entity with their shield: never roll a body pass-through for them, the shield stops the
     // bullet (the game's own shield collision does the rest).
     bool shieldBlocks = true;
@@ -708,6 +709,12 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->ricochetDamageBase = static_cast<int>(strtol(value.c_str(), nullptr, 10));
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_damage_fraction")) {
                 out->ricochetDamageFraction = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->ricochetDamageFraction < 0.0f) out->ricochetDamageFraction = 0.0f;
+                if (out->ricochetDamageFraction > 2.0f) out->ricochetDamageFraction = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_penetration_fraction")) {
+                out->ricochetPenetrationFraction = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->ricochetPenetrationFraction < 0.0f) out->ricochetPenetrationFraction = 0.0f;
+                if (out->ricochetPenetrationFraction > 2.0f) out->ricochetPenetrationFraction = 2.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "shield_block")) {
                 out->shieldBlocks = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "compat_triview")) {

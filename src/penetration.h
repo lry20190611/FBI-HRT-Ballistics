@@ -2872,6 +2872,65 @@ inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary = fal
 inline bool IsEnemyVip(void* entity);
 inline bool IsBreacherShotgunAction(void* human);
 
+// A direct hit by a ricochet uses the configured fraction of the round's damage and armour penetration.
+// It then goes through the normal armour/damage entry, so friendly targets follow the same rules.
+inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g::Vec3& direction,
+                                     const g::RaycastResult& hit)
+{
+    if (!shot || !hit.entity || !g_config || !g::TakeDamage.Resolved()) {
+        return;
+    }
+    const float damageFraction = std::max(0.0f, std::min(2.0f, g_config->ricochetDamageFraction));
+    const float penetrationFraction = std::max(0.0f, std::min(2.0f, g_config->ricochetPenetrationFraction));
+    const float basePen = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
+    const float bounceAp = basePen * penetrationFraction;
+    if (g_config->shieldBlocks && g_config->armorEnabled) {
+        const int shield = ShieldProtection(hit.entity);
+        if (shield >= 0 && bounceAp <= static_cast<float>(shield)) {
+            PushFx(cfg::MAT_HUMAN, hit.position, direction);
+            return;
+        }
+    }
+    float amount = static_cast<float>(g_config->ricochetDamageBase);
+    const float bulletDamage = g::AmmoDamageAt(shot->ammo, hit.distance);
+    if (bulletDamage > 0.0f) {
+        amount = bulletDamage * damageFraction;
+    }
+    amount *= shot->attenuation;
+    unsigned char dmg[104] = {};
+    dk2ml::At<float>(dmg, g::Damage_damage.Offset()) = amount;
+    dk2ml::At<int32_t>(dmg, g::Damage_type.Offset()) = static_cast<int32_t>(g::DamageBullet.Get());
+    if (g::Damage_ap.Resolved()) {
+        dk2ml::At<int32_t>(dmg, g::Damage_ap.Offset()) = static_cast<int32_t>(bounceAp + 0.5f);
+    }
+    if (g::Damage_pOwner.Resolved()) {
+        dk2ml::At<void*>(dmg, g::Damage_pOwner.Offset()) = shot->owner;
+    }
+    if (g::Damage_suppressionScale.Resolved()) {
+        dk2ml::At<float>(dmg, g::Damage_suppressionScale.Offset()) = 1.0f;
+    }
+    dk2ml::At<g::Vec3>(dmg, g::Damage_hitPos.Offset()) = hit.position;
+    dk2ml::At<g::Vec3>(dmg, g::Damage_fromPos.Offset()) = origin;
+    dk2ml::At<g::Vec3>(dmg, g::Damage_fromDir.Offset()) = direction;
+    // RememberArmorContext reads shot->penetrationAttenuation while this direct damage call runs. Scale it for
+    // the nested call only, so the armor module uses the same ricochet penetration without permanently
+    // changing the shot state for later checks.
+    const float savedPenetration = shot->penetrationAttenuation;
+    shot->penetrationAttenuation = savedPenetration * penetrationFraction;
+    g::TakeDamage(hit.entity, dmg);
+    shot->penetrationAttenuation = savedPenetration;
+    PushFx(cfg::MAT_HUMAN, hit.position, direction);
+    if (g_api) {
+        static std::atomic<long> logs{0};
+        if (logs.fetch_add(1) < 16) {
+            const char* name = g::TemplateName(hit.entity);
+            g_api->Log("ricochet hit: %s damage=%.2f ap=%.1f (damage %.0f%%, penetration %.0f%%)",
+                       name ? name : "?", amount, bounceAp, damageFraction * 100.0f,
+                       penetrationFraction * 100.0f);
+        }
+    }
+}
+
 inline void Apply(Trace& trace, int* count)
 {
     Shot* shot = trace.shot;
@@ -3005,20 +3064,7 @@ inline void Apply(Trace& trace, int* count)
                                     break;
                                 }
                                 if (settings.SurfaceMaterial(bounceName) == cfg::MAT_HUMAN && g::TakeDamage.Resolved()) {
-                                    unsigned char dmg[104] = {};
-                                    float ricochetAmount = static_cast<float>(g_config->ricochetDamageBase);
-                                    const float bulletDamage = g::AmmoDamageAt(shot->ammo, bounceHits[b].distance);
-                                    if (bulletDamage > 0.0f) {
-                                        ricochetAmount = bulletDamage * g_config->ricochetDamageFraction;
-                                    }
-                                    ricochetAmount *= shot->attenuation;
-                                    dk2ml::At<float>(dmg, g::Damage_damage.Offset()) = ricochetAmount;
-                                    dk2ml::At<int32_t>(dmg, g::Damage_type.Offset()) =
-                                        static_cast<int32_t>(g::DamageBullet.Get());
-                                    dk2ml::At<g::Vec3>(dmg, g::Damage_hitPos.Offset()) = bounceHits[b].position;
-                                    dk2ml::At<g::Vec3>(dmg, g::Damage_fromPos.Offset()) = bPoint;
-                                    dk2ml::At<g::Vec3>(dmg, g::Damage_fromDir.Offset()) = bounced;
-                                    g::TakeDamage(bounceHits[b].entity, dmg);
+                                    ApplyRicochetHumanDamage(shot, bPoint, bounced, bounceHits[b]);
                                     break;
                                 }
                                 if (g::IsBlocking(bounceHits[b])) {
@@ -3136,45 +3182,7 @@ inline void Apply(Trace& trace, int* count)
                                 break;
                             }
                             if (bounceMaterial == cfg::MAT_HUMAN && g::TakeDamage.Resolved()) {
-                                const float bounceAp =
-                                    g::AmmoApAt(shot->ammo, bounceHits[i].distance) *
-                                    shot->penetrationAttenuation;
-                                if (g_config->shieldBlocks && g_config->armorEnabled) {
-                                    const int shield = ShieldProtection(bounceHits[i].entity);
-                                    if (shield >= 0 && bounceAp <= static_cast<float>(shield)) {
-                                        PushFx(cfg::MAT_HUMAN, bounceHits[i].position, bounced);
-                                        if (g_ricochets.load() < 20 && g_api) {
-                                            g_api->Log("ricochet stopped by shield: %s", bounceName ? bounceName : "?");
-                                        }
-                                        break;
-                                    }
-                                }
-                                const int bounceArmor = BodyArmorProtection(bounceHits[i].entity);
-                                if (bounceArmor >= 0 && bounceAp <= static_cast<float>(bounceArmor)) {
-                                    PushFx(cfg::MAT_HUMAN, bounceHits[i].position, bounced);
-                                    break;
-                                }
-                                unsigned char dmg[104] = {};
-                                float ricochetAmount = static_cast<float>(g_config->ricochetDamageBase);
-                                const float bulletDamage = g::AmmoDamageAt(shot->ammo, bounceHits[i].distance);
-                                if (bulletDamage > 0.0f) {
-                                    ricochetAmount = bulletDamage * g_config->ricochetDamageFraction;
-                                }
-                                ricochetAmount *= shot->attenuation;
-                                dk2ml::At<float>(dmg, g::Damage_damage.Offset()) = ricochetAmount;
-                                dk2ml::At<int32_t>(dmg, g::Damage_type.Offset()) =
-                                    static_cast<int32_t>(g::DamageBullet.Get());
-                                if (g::Damage_ap.Resolved()) {
-                                    dk2ml::At<int32_t>(dmg, g::Damage_ap.Offset()) = static_cast<int32_t>(bounceAp);
-                                }
-                                if (g::Damage_pOwner.Resolved()) {
-                                    dk2ml::At<void*>(dmg, g::Damage_pOwner.Offset()) = shot->owner;
-                                }
-                                dk2ml::At<g::Vec3>(dmg, g::Damage_hitPos.Offset()) = bounceHits[i].position;
-                                dk2ml::At<g::Vec3>(dmg, g::Damage_fromPos.Offset()) = point;
-                                dk2ml::At<g::Vec3>(dmg, g::Damage_fromDir.Offset()) = bounced;
-                                g::TakeDamage(bounceHits[i].entity, dmg);
-                                PushFx(cfg::MAT_HUMAN, bounceHits[i].position, bounced);
+                                ApplyRicochetHumanDamage(shot, point, bounced, bounceHits[i]);
                                 break;
                             }
                             if (g::IsBlocking(bounceHits[i])) {
