@@ -181,9 +181,10 @@ struct Settings {
     bool armorUseProtectionArc = true;
     bool armorUseDk2Coverage = true;
     bool armorDamagePenalty = true;
-    float armorBluntThroughput = 0.08f;
-    // Fraction of the blunt throughput kept even at a full reference-strength armour threshold.
+    float armorBluntThroughput = 0.06f;
+    // Only high-damage hits keep a fraction of blunt throughput at a full reference-strength armour threshold.
     float armorBluntMinFactor = 0.50f;
+    float armorBluntHeavyDamageThreshold = 40.0f;
     bool armorUseAmmoAp = true;
     bool armorFallbackCaliberAp = true;
     float armorDefaultAp = 30.0f;
@@ -911,6 +912,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->armorBluntMinFactor = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->armorBluntMinFactor < 0.0f) out->armorBluntMinFactor = 0.0f;
                 if (out->armorBluntMinFactor > 1.0f) out->armorBluntMinFactor = 1.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "blunt_heavy_damage_threshold")) {
+                out->armorBluntHeavyDamageThreshold = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->armorBluntHeavyDamageThreshold < 0.0f) out->armorBluntHeavyDamageThreshold = 0.0f;
+                if (out->armorBluntHeavyDamageThreshold > 1000.0f) out->armorBluntHeavyDamageThreshold = 1000.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_reference_max")) {
                 if (Settings::EqualsIgnoreCase(value.c_str(), "auto")) {
                     out->armorReferenceAuto = true;
@@ -1183,6 +1188,7 @@ inline void CopyArmorSettings(const Settings& src, Settings* dst)
     dst->armorDamagePenalty = src.armorDamagePenalty;
     dst->armorBluntThroughput = src.armorBluntThroughput;
     dst->armorBluntMinFactor = src.armorBluntMinFactor;
+    dst->armorBluntHeavyDamageThreshold = src.armorBluntHeavyDamageThreshold;
     dst->armorUseAmmoAp = src.armorUseAmmoAp;
     dst->armorFallbackCaliberAp = src.armorFallbackCaliberAp;
     dst->armorDefaultAp = src.armorDefaultAp;

@@ -68,7 +68,7 @@
 - `hit_volume=1.0`：所有护甲/肉体命中声（敌我双方）的音量倍率。命中声不受相机衰减。友方/队友命中使用 `hit_fade_start=8.0`（距离最近存活友军 8 米内满音量，到 `friendly_range=15` 平滑归零）。
 - `hit_sound_delay_ms=25`：命中提示声会先入队，延迟这么短的时间再播放，让枪声先响起、避免枪声盖住命中声；设为 0 关闭延迟。
 - 被护甲挡住的钝伤会把客户端伤害副本清零，防止原版游戏生成穿透/飙血粒子；服务器已结算的钝伤血量不变。Triview 兼容模式的只读声音监听也会执行同样的抑制。
-- 护甲钝伤公式：`钝伤基础伤害 × blunt_throughput × 钝伤倍率 × (1 − ratio × (1 − blunt_min_factor))`，其中 `ratio = clamp(护甲阈值 / 参考最大值, 0, 1)`。当前 `blunt_throughput=0.08`、`blunt_min_factor=0.50`：即使护甲达到或超过参考最大值，仍保留 8% 传递率中的 50%（即穿透后基础伤害的 4%），所以高伤害低穿甲弹面对重甲仍会造成钝伤。
+- 护甲钝伤公式：`钝伤基础伤害 × blunt_throughput × 钝伤倍率 × (1 − ratio × (1 − minFactor))`，其中 `ratio = clamp(护甲阈值 / 参考最大值, 0, 1)`，`minFactor` 只在 `钝伤基础伤害 >= blunt_heavy_damage_threshold` 时取 `blunt_min_factor`，否则为 0。当前 `blunt_throughput=0.06`、`blunt_min_factor=0.50`、`blunt_heavy_damage_threshold=40`：护甲达到或超过参考最大值时，只有高伤弹（穿透后基础伤害≥40）仍保留 6% 传递率中的 50%（即基础伤害的 3%）；低伤弹的钝伤为 0。
 - `enemy_hit_range=22.0`、`enemy_hit_fade_start=8.0`：敌人被命中的护甲/肉体声拥有独立的更远听觉范围：距最近存活友军 8 米内满音量，然后平滑衰减到 22 米归零；不受普通 15 米声音范围限制。
 - `post_human_material_volume=0.25`：同一发子弹先穿过人体、再命中墙/木/金属等材质时，后续材质声乘以该值压低，避免墙后命中声盖住人体命中声。
 - `material_volume=0.9`：材料命中声的基础音量。

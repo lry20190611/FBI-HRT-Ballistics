@@ -1851,9 +1851,12 @@ inline ArmorOutcome EvaluateArmor(float thr, float pen, float baseDamage, float 
         if (helmet) {
             scale *= settings.helmetBluntScale;
         }
-        // High-damage / low-penetration rounds still transfer some blunt trauma into even the heaviest
-        // armour: at ratio=1 the throughput keeps armorBluntMinFactor (default 50%) instead of reaching zero.
-        const float minFactor = std::min(1.0f, std::max(0.0f, settings.armorBluntMinFactor));
+        // Only high-damage rounds (default >=40 retained damage) keep a blunt floor against armour at or above
+        // the reference maximum. Lighter rounds are fully stopped (zero blunt) at ratio=1.
+        const bool heavyHit = bluntBaseDamage >= std::max(0.0f, settings.armorBluntHeavyDamageThreshold);
+        const float minFactor = heavyHit
+            ? std::min(1.0f, std::max(0.0f, settings.armorBluntMinFactor))
+            : 0.0f;
         const float armorFactor = 1.0f - ratio * (1.0f - minFactor);
         out.bluntDamage = bluntBaseDamage * settings.armorBluntThroughput * scale * armorFactor;
     }
