@@ -78,6 +78,7 @@ struct SoundSettings {
     std::string ricochet = "fhb_ricochet";
     std::string nearMiss = "fhb_near_miss";
     float nearMissRadius = 1.2f;
+    float nearMissVolume = 0.6f;
     // Only play FHB sounds when the event point is within this distance of a living player-side GOODGUY. 0 disables.
     float friendlyRange = 15.0f;
     // Volume is full within this distance of the nearest living friendly, then fades smoothly to zero at friendlyRange.
@@ -1067,6 +1068,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.nearMissRadius = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.nearMissRadius < 0.1f) out->sounds.nearMissRadius = 0.1f;
                 if (out->sounds.nearMissRadius > 10.0f) out->sounds.nearMissRadius = 10.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_volume")) {
+                out->sounds.nearMissVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.nearMissVolume < 0.0f) out->sounds.nearMissVolume = 0.0f;
+                if (out->sounds.nearMissVolume > 2.0f) out->sounds.nearMissVolume = 2.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_range")) {
                 out->sounds.friendlyRange = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.friendlyRange < 0.0f) out->sounds.friendlyRange = 0.0f;

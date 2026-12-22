@@ -56,6 +56,7 @@ float g_uiMaterialVolume = 0.9f;
 float g_uiCameraMinVolume = 0.10f;
 bool g_uiCameraAttenuation = true;
 float g_uiNearMissRadius = 1.2f;
+float g_uiNearMissVolume = 0.6f;
 bool g_uiAiCover = true;
 int g_uiAiChance = 50;
 int g_uiAiDelay = 500;
@@ -107,6 +108,7 @@ void SyncSoundUiFromSettings()
     g_uiCameraMinVolume = s.cameraMinVolume;
     g_uiCameraAttenuation = s.cameraAttenuation;
     g_uiNearMissRadius = s.nearMissRadius;
+    g_uiNearMissVolume = s.nearMissVolume;
 }
 
 void SaveOptions(const DK2ML_Option*, void*)
@@ -144,6 +146,7 @@ void SaveOptions(const DK2ML_Option*, void*)
         g_uiMaterialVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiMaterialVolume));
         g_uiCameraMinVolume = std::fmax(0.0f, std::fmin(1.0f, g_uiCameraMinVolume));
         g_uiNearMissRadius = std::fmax(0.1f, std::fmin(10.0f, g_uiNearMissRadius));
+        g_uiNearMissVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiNearMissVolume));
         g_settings.sounds.friendlyFadeStart = g_uiFriendlyFadeStart;
         g_settings.sounds.hitVolume = g_uiHitVolume;
         g_settings.sounds.hitFadeStart = g_uiHitFadeStart;
@@ -157,6 +160,7 @@ void SaveOptions(const DK2ML_Option*, void*)
         g_settings.sounds.cameraMinVolume = g_uiCameraMinVolume;
         g_settings.sounds.cameraAttenuation = g_uiCameraAttenuation;
         g_settings.sounds.nearMissRadius = g_uiNearMissRadius;
+        g_settings.sounds.nearMissVolume = g_uiNearMissVolume;
     }
     if (g_uiAiChance < 0) g_uiAiChance = 0;
     if (g_uiAiChance > 100) g_uiAiChance = 100;
@@ -260,6 +264,8 @@ void SaveOptions(const DK2ML_Option*, void*)
                                g_configFile.c_str());
     swprintf_s(aiValue, L"%.3f", g_settings.sounds.nearMissRadius);
     WritePrivateProfileStringW(L"sounds", L"near_miss_radius", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.nearMissVolume);
+    WritePrivateProfileStringW(L"sounds", L"near_miss_volume", aiValue, g_configFile.c_str());
 }
 
 void OpenSettingsFolder(const DK2ML_Option*, void*)
@@ -662,6 +668,9 @@ void AddOptions()
                   &g_uiMaterialVolume, 0.0f, 2.0f, "%.2fx");
     addSoundFloat("Near-miss radius (m)", "How close a bullet path must pass a friendly to trigger the whiz (default 1.2 m)",
                   &g_uiNearMissRadius, 0.1f, 10.0f, "%.1f m");
+    addSoundFloat("Near-miss volume (x)",
+                  "Volume multiplier for near-miss whiz sounds; lower it to avoid masking gunfire (default 0.60x)",
+                  &g_uiNearMissVolume, 0.0f, 2.0f, "%.2fx");
 
     DK2ML_Option cameraAttenuation{};
     cameraAttenuation.structSize = sizeof(DK2ML_Option);

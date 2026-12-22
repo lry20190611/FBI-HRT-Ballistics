@@ -2525,7 +2525,7 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         if (distance2 > radius2) {
             continue;
         }
-        PlaySoundEvent(g_config->sounds.nearMiss, p, 1.0f, g_config->sounds.nearMissRandom);
+        PlaySoundEvent(g_config->sounds.nearMiss, p, g_config->sounds.nearMissVolume, g_config->sounds.nearMissRandom);
         if (g_api) {
             const char* name = g::TemplateName(human);
             static std::atomic<long> playedLogs{0};
