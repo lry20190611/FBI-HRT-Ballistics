@@ -337,6 +337,92 @@ inline std::string ResolveSoundToken(const std::string& rawToken)
     return remember(id);
 }
 
+inline void* g_soundCamera = nullptr;
+
+struct SoundViewMetrics {
+    bool valid = false;
+    g::Vec3 center{};
+    float halfX = 0.0f;
+    float halfZ = 0.0f;
+};
+
+// Captured from GameRenderer::RenderGame(..., Camera const&): argument 0 is the renderer (`this`), argument 2 is
+// the active camera. The camera's world-space frustum corners are read on demand, so no private Camera offsets are
+// assumed (important across game updates).
+inline int SoundCameraPre(DK2ML_Regs* regs, void*)
+{
+    void* camera = dk2ml::Arg<void*>(regs, 2);
+    if (camera) {
+        g_soundCamera = camera;
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline bool ReadSoundView(SoundViewMetrics* out)
+{
+    if (!out || !g_soundCamera || !g::CameraComputeFrustumPoints.Resolved()) {
+        return false;
+    }
+    g::Vec3 points[8] = {};
+    g::CameraComputeFrustumPoints(g_soundCamera, points);
+    float minX = points[0].x, maxX = points[0].x;
+    float minZ = points[0].z, maxZ = points[0].z;
+    for (int i = 0; i < 8; ++i) {
+        if (!std::isfinite(points[i].x) || !std::isfinite(points[i].z)) {
+            return false;
+        }
+        if (points[i].x < minX) minX = points[i].x;
+        if (points[i].x > maxX) maxX = points[i].x;
+        if (points[i].z < minZ) minZ = points[i].z;
+        if (points[i].z > maxZ) maxZ = points[i].z;
+    }
+    const float halfX = (maxX - minX) * 0.5f;
+    const float halfZ = (maxZ - minZ) * 0.5f;
+    if (!(halfX > 0.01f) || !(halfZ > 0.01f)) {
+        return false;
+    }
+    out->valid = true;
+    out->center = g::Vec3{(minX + maxX) * 0.5f, 0.0f, (minZ + maxZ) * 0.5f};
+    out->halfX = halfX;
+    out->halfZ = halfZ;
+    return true;
+}
+
+inline float CameraVolumeGain(const g::Vec3& position)
+{
+    if (!g_config || !g_config->sounds.cameraAttenuation) {
+        return 1.0f;
+    }
+    SoundViewMetrics view;
+    if (!ReadSoundView(&view)) {
+        return 1.0f; // no camera capture yet / unsupported build: preserve the old volume behaviour
+    }
+    const float nx = (position.x - view.center.x) / view.halfX;
+    const float nz = (position.z - view.center.z) / view.halfZ;
+    const float ratio = std::sqrt(nx * nx + nz * nz);
+    const float inner = g_config->sounds.cameraInnerRatio;
+    const float outer = g_config->sounds.cameraOuterRatio;
+    float t = 0.0f;
+    if (outer <= inner) {
+        t = ratio >= outer ? 1.0f : 0.0f;
+    } else {
+        t = (ratio - inner) / (outer - inner);
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+    }
+    t = t * t * (3.0f - 2.0f * t); // smoothstep from full volume to cameraMinVolume
+    const float minimum = std::fmax(0.0f, std::fmin(2.0f, g_config->sounds.cameraMinVolume));
+    const float gain = 1.0f + (minimum - 1.0f) * t;
+    if (g_api) {
+        static std::atomic<long> logs{0};
+        if (logs.fetch_add(1) < 12) {
+            g_api->Log("camera gain: pos=(%.1f,%.1f) center=(%.1f,%.1f) half=(%.1f,%.1f) ratio=%.2f gain=%.2f",
+                       position.x, position.z, view.center.x, view.center.z, view.halfX, view.halfZ, ratio, gain);
+        }
+    }
+    return gain;
+}
+
 inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float volume = 1.0f)
 {
     if (id.empty() || !g::HashedStringCtor.Resolved() ||
@@ -352,7 +438,7 @@ inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float 
     if (g::SoundPlay.Resolved()) {
         // sPlaybackOptions: delay=0, loop=false, effects on, volume=1, pitch=1, no time offset/effect.
         alignas(8) unsigned char options[32] = {};
-        *reinterpret_cast<float*>(options + 8) = volume;
+        *reinterpret_cast<float*>(options + 8) = volume * CameraVolumeGain(position);
         *reinterpret_cast<float*>(options + 12) = 1.0f;
         g::SoundPlay(&hashed, 0, 0, options, &position);
         return true;
@@ -4915,6 +5001,7 @@ inline int DamagePre(DK2ML_Regs* regs, void*)
 inline void ResetAllState()
 {
     g_humanSurfacesIndexed = false;
+    g_soundCamera = nullptr;
     g_soundIdCache.clear();
     g_soundWarningCount = 0;
     g_shotDepth = 0;

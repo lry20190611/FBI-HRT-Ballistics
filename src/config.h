@@ -73,8 +73,13 @@ struct SoundSettings {
     // over materialFadeDistance metres. materialVolume is the overall starting volume (1.0 = game default).
     float materialVolume = 0.65f;
     float materialFullDistance = 3.0f;
-    float materialFadeDistance = 12.0f;
+    float materialFadeDistance = 0.0f; // camera/zoom gain is the primary distance fade in the combined mode
     float materialMinVolume = 0.15f;
+    // Camera/view gain: full volume near the view center, fading to cameraMinVolume near the visible frame edge.
+    bool cameraAttenuation = true;
+    float cameraInnerRatio = 0.20f;
+    float cameraOuterRatio = 1.0f;
+    float cameraMinVolume = 0.10f;
 };
 
 struct Settings {
@@ -1036,6 +1041,20 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.materialMinVolume = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.materialMinVolume < 0.0f) out->sounds.materialMinVolume = 0.0f;
                 if (out->sounds.materialMinVolume > 2.0f) out->sounds.materialMinVolume = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_attenuation")) {
+                out->sounds.cameraAttenuation = value != "0";
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_inner_ratio")) {
+                out->sounds.cameraInnerRatio = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.cameraInnerRatio < 0.0f) out->sounds.cameraInnerRatio = 0.0f;
+                if (out->sounds.cameraInnerRatio > 2.0f) out->sounds.cameraInnerRatio = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_outer_ratio")) {
+                out->sounds.cameraOuterRatio = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.cameraOuterRatio < 0.01f) out->sounds.cameraOuterRatio = 0.01f;
+                if (out->sounds.cameraOuterRatio > 3.0f) out->sounds.cameraOuterRatio = 3.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_min_volume")) {
+                out->sounds.cameraMinVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.cameraMinVolume < 0.0f) out->sounds.cameraMinVolume = 0.0f;
+                if (out->sounds.cameraMinVolume > 2.0f) out->sounds.cameraMinVolume = 2.0f;
             }
             break;
         }

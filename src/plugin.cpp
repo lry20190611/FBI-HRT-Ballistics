@@ -1087,6 +1087,16 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         !dk2ml::Hook(api, g::BrainThink, pen::BrainThinkPre)) {
         api->Log("could not hook AI::BrainNPC::Think; cover reactions are unavailable");
     }
+    bool soundCameraHooks = g::RenderGame.Resolved() && g::CameraComputeFrustumPoints.Resolved();
+    if (soundCameraHooks) {
+        if (!dk2ml::Hook(api, g::RenderGame, pen::SoundCameraPre)) {
+            soundCameraHooks = false;
+            api->Log("could not hook GameRenderer::RenderGame; camera volume attenuation is unavailable");
+        }
+    } else {
+        api->Log("sound camera attenuation unavailable: RenderGame=%d frustum=%d",
+                 g::RenderGame.Resolved() ? 1 : 0, g::CameraComputeFrustumPoints.Resolved() ? 1 : 0);
+    }
     if (hooks && g::ActionBreacherShotgun.Resolved() && g::ActionWP_GetOwner.Resolved() &&
         !dk2ml::Hook(api, g::ActionBreacherShotgun, pen::ActionBreacherPre)) {
         api->Log("could not hook ActionWP_Server::ActionBreacherShotgun");
@@ -1171,7 +1181,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         api->Log("sounds: enabled=1 hash=%d idValid=%d direct=%d queued=%d registerPath=%d wall=%s wood=%s metal=%s fence=%s "
                  "thickmetal=%s armorsteel=%s human=%s armor=%s ricochet=%s near_miss=%s radius=%.2f "
                  "friendly_range=%.2f near_miss_friendly_only=%d near_miss_random=%d material_volume=%.2f material_full=%.1f "
-                 "material_fade=%.1f material_min=%.2f",
+                 "material_fade=%.1f material_min=%.2f camera=%d camera_inner=%.2f camera_outer=%.2f camera_min=%.2f camera_hook=%d",
                  g::HashedStringCtor.Resolved() ? 1 : 0, g::SoundIDValid.Resolved() ? 1 : 0,
                  g::SoundPlay.Resolved() ? 1 : 0, g::SoundQueuePlay.Resolved() ? 1 : 0,
                  g::CreateSoundEntry.Resolved() ? 1 : 0,
@@ -1183,7 +1193,9 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
                  g_settings.sounds.friendlyRange, g_settings.sounds.nearMissFriendlyOnly ? 1 : 0,
                  g_settings.sounds.nearMissRandom ? 1 : 0,
                  g_settings.sounds.materialVolume, g_settings.sounds.materialFullDistance,
-                 g_settings.sounds.materialFadeDistance, g_settings.sounds.materialMinVolume);
+                 g_settings.sounds.materialFadeDistance, g_settings.sounds.materialMinVolume,
+                 g_settings.sounds.cameraAttenuation ? 1 : 0, g_settings.sounds.cameraInnerRatio,
+                 g_settings.sounds.cameraOuterRatio, g_settings.sounds.cameraMinVolume, soundCameraHooks ? 1 : 0);
     }
     api->Log("ready: %d caliber group(s), %d surface rule(s), up to %d obstacle(s), attenuation wall %.0f%% wood "
              "%.0f%% metal %.0f%% fence %.0f%% human %.0f%%, effects %d",

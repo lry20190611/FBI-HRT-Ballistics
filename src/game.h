@@ -215,6 +215,11 @@ inline dk2ml::Fn<uint32_t(void*, uint32_t, const Vec3*, bool)> SoundQueuePlay{
 // Unlike QueuePlay this does not enqueue behind another sound while the game is processing a queued sound.
 inline dk2ml::Fn<uint32_t(void*, uint32_t, uint32_t, const void*, const Vec3*)> SoundPlay{
     "SoundManager::Play", dk2ml::Optional};
+// The active render camera is passed by reference to GameRenderer::RenderGame; its frustum corners give the
+// current world-space view center and half extents, so the audio gain follows both panning and zoom.
+inline dk2ml::Fn<void(void*)> RenderGame{"GameRenderer::RenderGame", dk2ml::Optional}; // hooked for RenderGamePre
+inline dk2ml::Fn<void(void*, void*)> CameraComputeFrustumPoints{
+    "Camera::ComputeFrustumPoints", dk2ml::Optional};
 inline dk2ml::Fn<void*(const char*, const char*, int, bool, bool, bool)> CreateSoundEntry{
     "?CreateSoundEntry@SoundManager@@YAPEAUsSoundLibraryDef@1@PEBD0W4eVolumeChannel@1@_N22@Z", dk2ml::Optional};
 inline dk2ml::Global<void*> AI_resultList{"AI::g_resultList", dk2ml::Optional};
