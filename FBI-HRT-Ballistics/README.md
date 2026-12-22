@@ -1,0 +1,121 @@
+# FBI HRT Ballistics
+
+A native [dk2ml](https://github.com/gabrweu/doorkickers-modloader) plugin for **Door Kickers 2**. It adds caliber-based bullet penetration, layered damage and armor-penetration retention, wooden-door breakage, real ricochet, friendly fire, armor-block damage, AI reactions, and configurable impact audio.
+
+[中文说明](README.zh-CN.md)
+
+## Highlights
+
+- **Materials:** `wall`, `wood`, `metal`, `fence`, `thickmetal`, `armorsteel`, `human`, plus `block` and `pass`.
+- **Calibers:** per-caliber penetration chances, obstacle limits, damage retention, AP retention, armor gates, and breakage counts. AP/JHP loads get separate families; shotgun loads are split by pellet count.
+- **Armor:** torso/helmet protection arcs, ammunition AP curves, armor-damage reduction, blunt damage, limb fallback, and shield-carrier cover.
+- **Friendly fire:** teammates, civilians/hostages, and HVTs are controlled by separate settings. Other mods' `GOODGUY` units are supported without requiring the same group ID.
+- **AI reactions:** enemies can duck, return fire after a penetrated shot, and fire through closed doors when they hear a trooper.
+- **Impact audio:** material hits, human hits, armor blocks, ricochet and near-miss whiz sounds. See [Sound](#sound).
+- **Tools:** in-game option panel, standalone configuration editor, config generator, and automatic ammunition scanner.
+
+## Requirements
+
+- Door Kickers 2 **1.15** (game version 115)
+- [dk2ml Modloader](https://github.com/gabrweu/doorkickers-modloader) v2.0.2 or a compatible build: `dk2ml.dll`, `dbghelp.dll`, and the matching symbols (`DoorKickers2.pdb` or `dk2ml-symbols-*.dk2sym`) in the game root.
+- The optional editor is a contained `.NET Framework` WinForms executable; no runtime installation is needed on Windows 10/11.
+
+## Installation
+
+The repository includes the ready-to-use public build: `native/FHB_Ballistics.dll` and `FHB_WallPen_Editor.exe`.
+
+1. Place this folder under `<DoorKickers2>\mods_upload\` (any folder name is fine; for example `FBI-HRT-Ballistics`).
+2. Start Door Kickers 2, open the **Mods** menu, and enable **FBI HRT Ballistics**.
+3. Fully restart the game so the native DLL is loaded.
+4. Do not also put `FHB_Ballistics.dll` in `mods_native`; it would shadow the packaged copy.
+
+To install from this repository while also building it, use the path layout under [Building from source](#building-from-source), then run `install.ps1`. It prepares `<DoorKickers2>\mods_upload\FBI HRT Ballistics` for local testing or Workshop upload.
+
+## Sound
+
+The sound system is configured in `[sounds]` inside:
+
+```text
+%LOCALAPPDATA%\KillHouseGames\DoorKickers2\dk2ml\FHB_Ballistics\penetration.ini
+```
+
+The in-game **Sound** section provides:
+
+- **Enable FHB sound effects** — persists to `[sounds] enabled=1/0`.
+- **Friendly hearing range (m)** — 7–50 m, default **15 m**; persists to `[sounds] friendly_range`.
+
+### Default event mapping
+
+| Event | Default |
+|---|---|
+| wall / fence | `wall_break` |
+| wood | `wood_break` |
+| metal / thickmetal / armorsteel | `metal_hit` |
+| human hit | `melee_hit` |
+| armor or shield blocked | `metal_hit` |
+| ricochet | `mod:sounds/ricochet_01.wav` |
+| near miss | `mod:sounds/near_miss_01.wav`, `near_miss_02.wav`, `near_miss_03.wav` (random, one per trigger) |
+
+Each value can be a game sound-library ID such as `wall_break`, a game-relative `.wav`/`.ogg` path, or a mod-relative path beginning with `mod:` (resolved from the loaded mod folder). Multiple comma-separated entries for an event normally play together; `near_miss_random=1` makes near-miss pick one entry at random.
+
+Other defaults:
+
+- `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
+- `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
+- `material_volume=0.65`, `material_full_distance=3`, `material_fade_distance=12`, `material_min_volume=0.15` — material-impact volume fades with distance from the nearest living friendly unit.
+- FHB sound effects play through `SoundManager::Play` immediately, so simultaneous sounds overlap instead of queuing.
+- Only trigger points within `friendly_range` of a living player-side `GOODGUY` make sound.
+
+The bundled WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
+
+## Configuration and editor
+
+The full runtime configuration lives at the `penetration.ini` path shown above. Long-form mechanics and option reference: [README_en.txt](README_en.txt) · [README_zh.txt](README_zh.txt).
+
+`FHB_WallPen_Editor.exe` edits penetration, calibers, ammo mappings, surfaces, attenuation, and armor settings. `Scan_Ammo.bat` / `tools/classify_ammo.py` scans installed game and Workshop XML for new ammunition and calibers. Back up local changes before editing; the game must be fully restarted after changing most settings.
+
+## Repository layout
+
+```text
+src/                 Native plugin source (C++17, CMake + MSVC x64)
+editor/Program.cs    WinForms configuration editor source
+tools/               Config generator and ammunition classifier
+defaults/            Shipped default penetration.ini
+sounds/              Bundled impact audio
+native/              Prebuilt release DLL
+mod.xml              Door Kickers 2 mod manifest
+build.ps1            Build native/FHB_Ballistics.dll
+build_editor.ps1     Build FHB_WallPen_Editor.exe
+install.ps1          Prepare the local mods_upload folder
+```
+
+## Building from source
+
+Requirements: Windows, Visual Studio 2022 (Desktop development with C++ / MSVC x64), CMake 3.20+, Ninja, and the dk2ml headers. The default CMake source expects the repository at `<DoorKickers2>\mods_upload\<repo folder>` and the Modloader developer template at `<DoorKickers2>\dk2ml-template-for-devs-v2.0.2\dk2ml`.
+
+```powershell
+cd "<DoorKickers2>\mods_upload\FBI-HRT-Ballistics"
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+powershell -ExecutionPolicy Bypass -File .\build_editor.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`build.ps1` puts the DLL in `<DoorKickers2>\_fhb_build\FHB_Ballistics.dll`; `install.ps1` copies the DLL, defaults, docs, manifest, image, and editor into `<DoorKickers2>\mods_upload\FBI HRT Ballistics`.
+
+If the Modloader headers are elsewhere, configure manually:
+
+```powershell
+cmake -S .\src -B ..\..\_fhb_build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDK2ML_INCLUDE="C:\path\to\dk2ml"
+cmake --build ..\..\_fhb_build
+```
+
+## Credits
+
+- Per-caliber wall and wooden-door chances based on [Wall Penetrating](https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547).
+- Compatibility target: [Triview Assault](https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717).
+- [Door Kickers 2 Modloader](https://github.com/gabrweu/doorkickers-modloader).
+- Plugin, configuration generator, and editor developed with DeepSeek Harness.
+
+## License
+
+No license file is included in this repository. Contact the author before redistributing the mod or its bundled assets.

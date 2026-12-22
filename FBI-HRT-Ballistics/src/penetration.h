@@ -1,0 +1,4961 @@
+// penetration.h - what happens to a bullet when it meets a registered surface.
+//
+// The game asks the collision world for the hits along a bullet's path; the first blocking hit normally ends the
+// shot. This plugin post-processes that answer: when the blocker is a registered surface and the caliber's chance
+// succeeds, it traces onwards from just past the surface, merges the hits behind it, and hands the longer list back.
+// Damage that lands behind a crossed surface is scaled down by the attenuation of what was crossed.
+//
+// Entity binding: a surface is any entity template name in [surfaces], so a material can be bound to walls, doors,
+// vehicles, crates or anything else the game builds an entity for - not only walls and doors.
+//
+// Human pass-through uses the game's own overpenetration flag on the ammo template (a shot with it pierces the first
+// human it hits). The chance is rolled per shot in the firearm hook and the flag is restored straight after the shot,
+// so the plugin never leaves changed game state behind (R14).
+#pragma once
+
+#include <atomic>
+#include <cmath>
+#include <cstdarg>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <regex>
+#include <string>
+#include <unordered_map>
+
+#include "config.h"
+#include "game.h"
+
+namespace pen {
+
+enum { MAX_SHOTS = 16, MAX_HITS = 128, MAX_RECORD = 48, MAX_FRIENDLY = 8 };
+
+struct EquipmentSound {
+    float normal = -1.0f;
+    float placing = -1.0f;
+};
+inline std::unordered_map<std::string, EquipmentSound> g_equipmentSounds;
+inline std::wstring g_soundRoot;
+inline std::wstring g_soundModRoot;
+
+inline void LoadEquipmentSoundFile(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return;
+    }
+    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::regex element(R"re(<([A-Za-z_][A-Za-z0-9_]*)\b[^>]*\bname="([^"]+)"[^>]*>([\s\S]*?)</\1>)re");
+    const std::regex normalRe(R"re(audibleSoundRadius="([0-9.]+)")re");
+    const std::regex placingRe(R"re(audibleSoundRadiusForPlacing="([0-9.]+)")re");
+    for (std::sregex_iterator it(text.begin(), text.end(), element), end; it != end; ++it) {
+        const std::string name = (*it)[2].str();
+        const std::string body = (*it)[3].str();
+        EquipmentSound sound;
+        std::smatch m;
+        if (std::regex_search(body, m, normalRe)) {
+            sound.normal = std::stof(m[1].str());
+        }
+        if (std::regex_search(body, m, placingRe)) {
+            sound.placing = std::stof(m[1].str());
+        }
+        if (sound.normal > 0.0f || sound.placing > 0.0f) {
+            g_equipmentSounds[name] = sound;
+        }
+    }
+}
+
+inline void LoadEquipmentSoundRadii(const wchar_t* gameDir)
+{
+    g_equipmentSounds.clear();
+    g_soundRoot = gameDir ? gameDir : L"";
+    if (!gameDir || !*gameDir) {
+        return;
+    }
+    const std::filesystem::path game(gameDir);
+    LoadEquipmentSoundFile(game / L"data/equipment/various.xml");
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(game / L"data/equipment", ec)) {
+        if (entry.is_regular_file(ec) && entry.path().extension() == L".xml") {
+            LoadEquipmentSoundFile(entry.path());
+        }
+    }
+    std::filesystem::path roots[] = {
+        game / L"mods", game / L"mods_upload", game.parent_path().parent_path() / L"workshop/content/1239080"};
+    for (const auto& root : roots) {
+        for (const auto& mod : std::filesystem::directory_iterator(root, ec)) {
+            if (!mod.is_directory(ec)) {
+                continue;
+            }
+            for (const auto& file : std::filesystem::directory_iterator(mod.path() / L"equipment", ec)) {
+                if (file.is_regular_file(ec) && file.path().extension() == L".xml") {
+                    LoadEquipmentSoundFile(file.path());
+                }
+            }
+        }
+    }
+}
+
+inline const EquipmentSound* EquipmentSoundFor(const char* name)
+{
+    if (!name) {
+        return nullptr;
+    }
+    auto it = g_equipmentSounds.find(name);
+    return it == g_equipmentSounds.end() ? nullptr : &it->second;
+}
+
+// Wall Penetrating owns the enemy AI reaction path. When both plugins are loaded, skip FHB processing for
+// enemy AI shots so only WallPen's AI reactions run.
+inline bool g_compatWallPen = true;
+inline bool g_wallPenOwnsAi = false;
+inline std::atomic<long> g_wallPenSkipped{0};
+
+inline bool WallPenLoaded()
+{
+    static int state = -1;
+    if (state < 0) {
+        state = GetModuleHandleA("WallPen113.dll") != nullptr ? 1 : 0;
+    }
+    return state == 1;
+}
+
+struct AttenEntry {
+    void* entity;
+    float x, y, z;
+    float factor;     // damage kept for this hit
+    float critFactor; // product of the penetration chances crossed
+    float apFactor;   // armor penetration kept for this hit
+};
+
+struct Shot {
+    bool active = false;
+    bool bullet = false;
+    bool ai = false; // enemy AI shot; WallPen keeps its own AI/penetration path when present
+    // First enemy hit after at least one surface was crossed: source for the Dev cover-reaction prototype.
+    void* hitEnemy = nullptr;
+    g::Vec3 hitEnemyPos{};
+    bool coverQueued = false;
+    bool suppressionQueued = false;
+    bool supportQueued = false;
+    float coverEndDistance = 0.0f;
+    float critAttenuation = 1.0f;
+    struct PendingVip {
+        void* entity;
+        g::Vec3 position;
+        float distance;
+    };
+    PendingVip pendingVips[4];
+    int pendingVipCount = 0;
+    int caliber = 0;
+    int humanRoll = -1; // -1: no opinion; 0: blocked; 1: the game pierced the first human
+    void* ammo = nullptr;
+    bool overpenSaved = false;
+    unsigned char overpenOld = 0;
+    // The shot's own ray: every later bullet query of this shot starts where the first one did.
+    bool hasMuzzle = false;
+    g::Vec3 muzzle{};
+    g::Vec3 direction{};
+    uint32_t ignore = 0;
+    int obstacles = 0;
+    int crossed = 0; // surfaces crossed so far, used to pick the attenuation layer
+    float attenuation = 1.0f;
+    float penetrationAttenuation = 1.0f;
+    AttenEntry behind[MAX_RECORD];
+    int behindCount = 0;
+    // Friendly fire: the shooter is resolved from the firearm, and bodies of its own group are found with a second,
+    // unfiltered trace because the game's bullet filter removes them from the ray. Damage is settled after the shot.
+    void* owner = nullptr;
+    uint32_t ownerId = 0;
+    uint32_t group = 0;
+    int team = -1;
+    bool ownerKnown = false;
+    bool primaryRay = false;
+    bool scanned = false;
+    struct Friendly {
+        void* entity;
+        g::Vec3 position;
+        float distance;
+        float factor;
+        float health; // health when found, so a body the game damaged itself is not hit twice
+    };
+    Friendly friends[MAX_FRIENDLY];
+    int friendCount = 0;
+    // Damage kept at a distance along the path: a body in front of a crossed surface keeps more than one behind it.
+    struct DamageStep {
+        float distance;
+        float factor;
+    };
+    DamageStep steps[MAX_RECORD];
+    int stepCount = 0;
+    struct ShieldLayer {
+        void* carrier = nullptr;
+        bool penetrated = false;
+        float reduction = 0.0f;
+        float threshold = 0.0f;
+        float pen = 0.0f;
+        float referenceMax = 0.0f;
+        float probability = 0.0f;
+        float roll = 0.0f;
+    };
+    ShieldLayer shieldLayers[4];
+    int shieldLayerCount = 0;
+};
+
+struct Trace {
+    void* world = nullptr;
+    g::RaycastParams params{};
+    g::RaycastResult* out = nullptr;
+    int capacity = 0;
+    Shot* shot = nullptr;
+};
+
+inline Shot::ShieldLayer* ShieldLayerFor(Shot* shot, void* target)
+{
+    if (!shot || !target) {
+        return nullptr;
+    }
+    for (int i = 0; i < shot->shieldLayerCount; ++i) {
+        if (shot->shieldLayers[i].carrier == target) {
+            return &shot->shieldLayers[i];
+        }
+    }
+    return nullptr;
+}
+
+inline const DK2ML_API* g_api = nullptr;
+inline cfg::Settings* g_config = nullptr;
+inline void SetSettings(cfg::Settings* settings) { g_config = settings; }
+
+struct SoundIdCacheEntry {
+    std::string token;
+    std::string id;
+};
+inline std::vector<SoundIdCacheEntry> g_soundIdCache;
+inline int g_soundWarningCount = 0;
+
+inline void LogSoundOnce(const std::string& message)
+{
+    if (!g_api || g_soundWarningCount >= 12) {
+        return;
+    }
+    ++g_soundWarningCount;
+    g_api->Log("sound: %s", message.c_str());
+}
+
+inline bool EndsWithSoundExtension(const std::string& token)
+{
+    const size_t dot = token.find_last_of('.');
+    if (dot == std::string::npos) {
+        return false;
+    }
+    const std::string ext = token.substr(dot);
+    return cfg::Settings::EqualsIgnoreCase(ext.c_str(), ".wav") ||
+           cfg::Settings::EqualsIgnoreCase(ext.c_str(), ".ogg");
+}
+
+// Resolves a configured token to a sound-library ID. A library ID is used directly; a path is checked against the
+// game directory and registered through SoundManager::CreateSoundEntry under a stable synthetic ID.
+inline std::string ResolveSoundToken(const std::string& rawToken)
+{
+    const std::string token = cfg::Trim(rawToken);
+    if (token.empty()) {
+        return std::string();
+    }
+    for (const SoundIdCacheEntry& entry : g_soundIdCache) {
+        if (entry.token == token) {
+            return entry.id;
+        }
+    }
+    auto remember = [&](const std::string& id) -> std::string {
+        g_soundIdCache.push_back(SoundIdCacheEntry{token, id});
+        return id;
+    };
+    if (!g::HashedStringCtor.Resolved() || !g::SoundIDValid.Resolved() ||
+        (!g::SoundPlay.Resolved() && !g::SoundQueuePlay.Resolved())) {
+        return remember(std::string());
+    }
+    const bool modRelative = token.rfind("mod:", 0) == 0;
+    const bool looksLikePath = token.find('/') != std::string::npos || token.find('\\') != std::string::npos ||
+                               EndsWithSoundExtension(token) || modRelative;
+    std::string id;
+    if (looksLikePath) {
+        std::string registerPath = token;
+        std::filesystem::path file(token);
+        std::error_code ec;
+        if (modRelative) {
+            if (g_soundModRoot.empty()) {
+                LogSoundOnce("mod-relative sound path used before the mod directory is known: " + token);
+                return remember(std::string());
+            }
+            std::string relative = token.substr(4);
+            while (!relative.empty() && (relative[0] == '/' || relative[0] == '\\')) {
+                relative.erase(relative.begin());
+            }
+            file = std::filesystem::path(g_soundModRoot) / std::filesystem::path(relative);
+            registerPath = file.string();
+        } else if (!file.is_absolute()) {
+            file = std::filesystem::path(g_soundRoot) / file;
+        }
+        if (registerPath.size() > 120) {
+            LogSoundOnce("path is too long for the game's sound table (max 120 characters): " + token);
+            return remember(std::string());
+        }
+        if (g_soundRoot.empty() || !std::filesystem::is_regular_file(file, ec)) {
+            LogSoundOnce("file not found: " + token);
+            return remember(std::string());
+        }
+        uint32_t hash = 2166136261u;
+        for (unsigned char c : registerPath) {
+            hash ^= c;
+            hash *= 16777619u;
+        }
+        char name[32] = {};
+        snprintf(name, sizeof(name), "fhb_%08x", hash);
+        id = name;
+        if (!g::CreateSoundEntry.Resolved()) {
+            LogSoundOnce("runtime sound registration is unavailable for path: " + token);
+            return remember(std::string());
+        }
+        if (!g::CreateSoundEntry(id.c_str(), registerPath.c_str(), 2 /* VOLUME_GAME */, false, false, true)) {
+            LogSoundOnce("could not register sound path: " + token);
+            return remember(std::string());
+        }
+    } else {
+        id = token;
+    }
+    struct alignas(8) HashString {
+        const char* text;
+        uint32_t hash;
+        uint32_t pad;
+    } hashed{};
+    g::HashedStringCtor(&hashed, id.c_str(), false);
+    if (!g::SoundIDValid(&hashed)) {
+        LogSoundOnce("no such game sound ID: " + token);
+        return remember(std::string());
+    }
+    return remember(id);
+}
+
+inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float volume = 1.0f)
+{
+    if (id.empty() || !g::HashedStringCtor.Resolved() ||
+        (!g::SoundPlay.Resolved() && !g::SoundQueuePlay.Resolved())) {
+        return false;
+    }
+    struct alignas(8) HashString {
+        const char* text;
+        uint32_t hash;
+        uint32_t pad;
+    } hashed{};
+    g::HashedStringCtor(&hashed, id.c_str(), false);
+    if (g::SoundPlay.Resolved()) {
+        // sPlaybackOptions: delay=0, loop=false, effects on, volume=1, pitch=1, no time offset/effect.
+        alignas(8) unsigned char options[32] = {};
+        *reinterpret_cast<float*>(options + 8) = volume;
+        *reinterpret_cast<float*>(options + 12) = 1.0f;
+        g::SoundPlay(&hashed, 0, 0, options, &position);
+        return true;
+    }
+    // Fallback only: QueuePlay serialises when the game already has a queued sound.
+    g::SoundQueuePlay(&hashed, 0, &position, false);
+    return true;
+}
+
+// Returns the 3D distance to the nearest living player-side GOODGUY, or -1 when that state is unavailable.
+inline float NearestFriendlyDistance(const g::Vec3& position)
+{
+    if (!g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() || !g::Human_humanType.Resolved() ||
+        !g::Entity_health.Resolved()) {
+        return -1.0f;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return -1.0f;
+    }
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* node = reinterpret_cast<g::GameNode*>(head->next);
+    int visited = 0;
+    float best2 = 1.0e20f;
+    bool found = false;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<g::GameNode*>(node->next);
+        if (!human || g::Human_humanType(human) != 0 || !(g::Entity_health(human) > 0.0f)) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(human);
+        const float dx = p.x - position.x;
+        const float dy = p.y - position.y;
+        const float dz = p.z - position.z;
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < best2) {
+            best2 = d2;
+            found = true;
+        }
+    }
+    return found ? std::sqrt(best2) : -1.0f;
+}
+
+inline bool IsSoundNearFriendly(const g::Vec3& position, float range)
+{
+    if (!(range > 0.0f)) {
+        return true; // 0 disables the gate.
+    }
+    const float distance = NearestFriendlyDistance(position);
+    return distance < 0.0f || distance <= range; // missing state must never suppress otherwise valid audio.
+}
+
+inline float MaterialVolumeAt(const g::Vec3& position)
+{
+    if (!g_config) {
+        return 1.0f;
+    }
+    const cfg::SoundSettings& s = g_config->sounds;
+    const float base = std::fmax(0.0f, std::fmin(2.0f, s.materialVolume));
+    const float minimum = std::fmax(0.0f, std::fmin(2.0f, s.materialMinVolume));
+    if (!(s.materialFadeDistance > 0.0f)) {
+        return base;
+    }
+    const float distance = NearestFriendlyDistance(position);
+    if (distance < 0.0f || distance <= s.materialFullDistance) {
+        return base;
+    }
+    const float t = (distance - s.materialFullDistance) / s.materialFadeDistance;
+    if (t >= 1.0f) {
+        return minimum;
+    }
+    return base + (minimum - base) * t;
+}
+
+inline uint32_t NextRandom();
+
+inline void PlaySoundEvent(const std::string& configured, const g::Vec3& position, float volume = 1.0f,
+                           bool randomChoice = false)
+{
+    if (!g_config || !g_config->sounds.enabled || configured.empty()) {
+        return;
+    }
+    if (!IsSoundNearFriendly(position, g_config->sounds.friendlyRange)) {
+        return;
+    }
+    if (randomChoice) {
+        std::vector<std::string> tokens;
+        size_t start = 0;
+        while (start <= configured.size()) {
+            const size_t comma = configured.find(',', start);
+            std::string token =
+                cfg::Trim(configured.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+            if (!token.empty()) {
+                tokens.push_back(token);
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            start = comma + 1;
+        }
+        if (!tokens.empty()) {
+            const size_t pick = static_cast<size_t>(NextRandom() % static_cast<uint32_t>(tokens.size()));
+            PlaySoundById(ResolveSoundToken(tokens[pick]), position, volume);
+        }
+        return;
+    }
+    size_t start = 0;
+    while (start <= configured.size()) {
+        const size_t comma = configured.find(',', start);
+        const std::string token =
+            cfg::Trim(configured.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+        if (!token.empty()) {
+            PlaySoundById(ResolveSoundToken(token), position, volume);
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        start = comma + 1;
+    }
+}
+
+inline void PlayMaterialSound(int material, const g::Vec3& position)
+{
+    if (!g_config || !g_config->sounds.enabled) {
+        return;
+    }
+    const cfg::SoundSettings& s = g_config->sounds;
+    const float volume = MaterialVolumeAt(position);
+    switch (material) {
+    case cfg::MAT_WALL: PlaySoundEvent(s.wall, position, volume); break;
+    case cfg::MAT_WOOD: PlaySoundEvent(s.wood, position, volume); break;
+    case cfg::MAT_METAL: PlaySoundEvent(s.metal, position, volume); break;
+    case cfg::MAT_FENCE: PlaySoundEvent(s.fence, position, volume); break;
+    case cfg::MAT_THICKMETAL: PlaySoundEvent(s.thickmetal, position, volume); break;
+    case cfg::MAT_ARMORSTEEL: PlaySoundEvent(s.armorsteel, position, volume); break;
+    default: break;
+    }
+}
+
+inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position)
+{
+    if (!g_config || !g_config->sounds.enabled) {
+        return;
+    }
+    PlaySoundEvent(armourBlocked ? g_config->sounds.armor : g_config->sounds.human, position);
+}
+
+inline uint32_t g_seed = 0;
+inline std::atomic<uint32_t> g_rng{0};
+inline std::atomic<long> g_passed{0};
+inline std::atomic<long> g_checks{0};
+inline std::atomic<long> g_rayLog{0};
+inline std::atomic<long> g_filterLog{0};
+inline std::atomic<long> g_ricochets{0};
+// A shield carrier just blocked a round: remember where and when, so the client damage path can zero the damage that
+// the same round would deal to whoever stands behind that point. Keep several entries because one shot can contain
+// multiple pellets and several shots can hit different points on the same shield.
+struct ShieldHit {
+    unsigned long long at = 0;
+    g::Vec3 point{};
+    void* carrier = nullptr;
+    void* owner = nullptr;
+    int level = -1;
+};
+inline ShieldHit g_shieldHits[8];
+inline std::atomic<unsigned> g_shieldHitSeq{0};
+inline unsigned long long GameNow();
+
+inline void RecordShieldHit(void* carrier, const g::Vec3& point, void* owner, int level)
+{
+    const unsigned seq = g_shieldHitSeq.fetch_add(1);
+    g_shieldHits[seq % 8] = ShieldHit{GameNow(), point, carrier, owner, level};
+}
+
+struct CoverReaction {
+    void* enemy = nullptr;
+    void* shooter = nullptr;
+    g::Vec3 targetPos{};
+    unsigned long long due = 0;
+    unsigned long long nextShot = 0;
+    unsigned long long targetExpire = 0;
+    int shotsLeft = 0;
+    int attempts = 0;
+    int gapMs = 180;
+    int kind = 0; // 0 = counterfire, 1 = crouch, 2 = standing up
+    unsigned long long duckUntil = 0;
+    unsigned long long standUntil = 0;
+    bool movementStopped = false;
+    bool firearmTargetReady = false;
+    bool fired = false;
+    g::FirearmTarget firearmTarget{};
+};
+inline CoverReaction g_coverReactions[8];
+inline std::atomic<long> g_aiCoverShots{0};
+
+struct GameNode {
+    void* head;
+    void* next;
+    void* prev;
+    void* owner;
+};
+// One line each, without needing debug: the first time every stage runs. A hang that stops before one of these tells
+// where the game stopped.
+inline std::atomic<long> g_seenFire{0};
+inline std::atomic<long> g_seenRay{0};
+inline std::atomic<long> g_seenVipPath{0};
+inline std::atomic<long> g_seenVipBounce{0};
+inline std::atomic<long> g_seenBreacherSkip{0};
+inline void* g_breacherHumans[8]{};
+inline unsigned long long g_breacherUntil[8]{};
+inline std::atomic<long> g_seenCross{0};
+inline std::atomic<long> g_seenDamage{0};
+inline std::atomic<long> g_seenBody{0};
+inline std::atomic<long> g_bodies{0};
+inline std::atomic<long> g_seenPass{0};
+inline std::atomic<long> g_seenFriendly{0};
+inline std::atomic<long> g_filterFriendly{0};
+inline std::atomic<long> g_filterClose{0};
+inline std::atomic<long> g_friendlyDamage{0};
+inline std::atomic<long> g_noShooter{0};
+inline std::atomic<long> g_breaks{0};
+inline std::atomic<long> g_rayCount{0};
+
+// --- accumulated damage on one wall or door ---
+enum { MAX_DAMAGE_TRACK = 64 };
+struct DamageTrack {
+    void* entity;
+    float shots;
+};
+inline DamageTrack g_damage[MAX_DAMAGE_TRACK];
+inline int g_damageCount = 0;
+
+inline void ResetDamageTracking()
+{
+    g_damageCount = 0;
+}
+
+inline DamageTrack* TrackFor(void* entity)
+{
+    for (int i = 0; i < g_damageCount; ++i) {
+        if (g_damage[i].entity == entity) {
+            return &g_damage[i];
+        }
+    }
+    if (g_damageCount >= MAX_DAMAGE_TRACK) {
+        int weakest = 0;
+        for (int i = 1; i < g_damageCount; ++i) {
+            if (g_damage[i].shots < g_damage[weakest].shots) {
+                weakest = i;
+            }
+        }
+        g_damage[weakest].entity = entity;
+        g_damage[weakest].shots = 0.0f;
+        return &g_damage[weakest];
+    }
+    g_damage[g_damageCount].entity = entity;
+    g_damage[g_damageCount].shots = 0.0f;
+    return &g_damage[g_damageCount++];
+}
+
+// Whether the entity is a Wall_Server, found through its own type list. Only a wall may be sent to the wall damage
+// path; anything else would be the wrong kind of object.
+inline bool IsWallEntity(void* entity)
+{
+    if (!entity || !g::Wall_typeList.Resolved()) {
+        return false;
+    }
+    auto* root = static_cast<g::GameNode*>(*g::Wall_typeList);
+    if (!root) {
+        return false;
+    }
+    g::GameNode* node = root->head;
+    for (int guard = 0; node && node != root && guard < 8192; ++guard) {
+        if (node->owner == entity) {
+            return true;
+        }
+        node = node->next;
+    }
+    return false;
+}
+
+// Breaks the surface through the game's own damage path: an explosive hit is what walls and doors break on. A wall is
+// sent to Wall_Server, which records a local breach and rebuilds the wall (the breaching charge uses 999 damage); any
+// other surface goes to the generic entity damage entry.
+inline void BreakSurface(void* entity, const g::RaycastResult& hit)
+{
+    if (!g_config->breakAction) {
+        return;
+    }
+    unsigned char damage[104] = {};
+    const bool wall = IsWallEntity(entity);
+    if (wall) {
+        dk2ml::At<float>(damage, g::Damage_damage.Offset()) = static_cast<float>(g_config->wallBreakDamage);
+        dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = g_config->wallBreakType;
+        dk2ml::At<float>(damage, g::Damage_force.Offset()) = static_cast<float>(g_config->wallBreakForce);
+        dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset()) = hit.position;
+        dk2ml::At<g::Vec3>(damage, g::Damage_fromDir.Offset()) = hit.normal;
+    } else {
+        dk2ml::At<float>(damage, g::Damage_damage.Offset()) = 100000.0f;
+        dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = static_cast<int32_t>(g::DamageExplosive.Get());
+    }
+    dk2ml::At<g::Vec3>(damage, g::Damage_hitPos.Offset()) = hit.position;
+    if (wall && g_config->wallBreakPath == 1 && g::WallTakeDamage.Resolved()) {
+        g::WallTakeDamage(entity, damage);
+    } else if (g::EntityTakeDamage.Resolved()) {
+        g::EntityTakeDamage(entity, damage);
+    }
+    if (wall && g_breaks.load() <= 12 && g_api) {
+        g_api->Log("break: wall breach at %.2f, %.2f, %.2f (damage %d type %d force %d path %d)", hit.position.x,
+                   hit.position.y, hit.position.z, g_config->wallBreakDamage, g_config->wallBreakType,
+                   g_config->wallBreakForce, g_config->wallBreakPath);
+    }
+}
+inline std::atomic<long> g_traceLog{0};
+
+// --- penetration effects: queued while the shot is simulated, spawned on the render side once per frame ---
+enum { MAX_FX = 64 };
+struct FxRequest {
+    int kind; // 0 wall, 1 wood, 2 metal
+    g::Vec3 position;
+    g::Matrix3 rotation;
+};
+inline FxRequest g_fx[MAX_FX];
+inline int g_fxCount = 0;
+inline std::atomic<long> g_fxSpawned{0};
+inline std::atomic<long> g_fxMissing{0};
+
+inline g::Vec3 Cross(const g::Vec3& a, const g::Vec3& b)
+{
+    return g::Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+// A rotation basis whose +Z is `direction`, the layout the particle spawner expects.
+inline bool Orientation(const g::Vec3& direction, g::Matrix3* out)
+{
+    const float length = sqrtf(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
+    if (!(length > 0.001f)) {
+        return false;
+    }
+    const g::Vec3 z{direction.x / length, direction.y / length, direction.z / length};
+    const g::Vec3 up = fabsf(z.y) > 0.9f ? g::Vec3{1.0f, 0.0f, 0.0f} : g::Vec3{0.0f, 1.0f, 0.0f};
+    g::Vec3 x = Cross(up, z);
+    const float xl = sqrtf(x.x * x.x + x.y * x.y + x.z * x.z);
+    if (!(xl > 0.001f)) {
+        return false;
+    }
+    x.x /= xl;
+    x.y /= xl;
+    x.z /= xl;
+    const g::Vec3 y = Cross(z, x);
+    out->m[0] = x.x;
+    out->m[1] = y.x;
+    out->m[2] = z.x;
+    out->m[3] = x.y;
+    out->m[4] = y.y;
+    out->m[5] = z.y;
+    out->m[6] = x.z;
+    out->m[7] = y.z;
+    out->m[8] = z.z;
+    return true;
+}
+
+inline void PushFx(int material, const g::Vec3& position, const g::Vec3& direction)
+{
+    if (!g_config || !g_config->effects || g_fxCount >= MAX_FX) {
+        return;
+    }
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
+        return;
+    }
+    FxRequest request{};
+    request.kind = material == cfg::MAT_WOOD ? 1 : (material == cfg::MAT_METAL ? 2 : 0);
+    request.position = position;
+    if (!Orientation(direction, &request.rotation)) {
+        return;
+    }
+    g_fx[g_fxCount++] = request;
+}
+
+// Called from DK2ML_EVENT_FRAME: spawns what the simulation queued, with the game's own hit particles.
+inline void SpawnPendingFx()
+{
+    if (g_fxCount <= 0) {
+        return;
+    }
+    const int count = g_fxCount;
+    g_fxCount = 0;
+    if (!g_config || !g_config->effects) {
+        return;
+    }
+    if (!g::ParticleTemplate.Resolved() || !g::SpawnParticles.Resolved() || !g::g_pRenderer.Resolved() ||
+        !g::g_pObjectLibrary.Resolved()) {
+        return;
+    }
+    void* renderer = *g::g_pRenderer;
+    void* library = *g::g_pObjectLibrary;
+    if (!renderer || !library) {
+        return;
+    }
+
+    static void* templates[3] = {nullptr, nullptr, nullptr};
+    static bool checked[3] = {false, false, false};
+    static void* loadedFrom = nullptr;
+    static const char* names[3] = {"Hit_Wall", "Hit_Wood", "Hit_Metal"};
+    if (loadedFrom != library) {
+        loadedFrom = library;
+        for (int i = 0; i < 3; ++i) {
+            templates[i] = nullptr;
+            checked[i] = false;
+        }
+    }
+
+    for (int i = 0; i < count; ++i) {
+        const FxRequest& request = g_fx[i];
+        const int kind = request.kind;
+        if (kind < 0 || kind > 2) {
+            continue;
+        }
+        if (!checked[kind]) {
+            templates[kind] = g::ParticleTemplate(library, names[kind]);
+            checked[kind] = true;
+            if (!templates[kind] && g_fxMissing.fetch_add(1) < 3) {
+                g_api->Log("particle template unavailable: %s (will also be tried after a map load)", names[kind]);
+            }
+        }
+        if (!templates[kind]) {
+            continue;
+        }
+        g::SpawnParticles(renderer, templates[kind], request.position, &request.rotation);
+        g_fxSpawned.fetch_add(1);
+    }
+}
+
+// Always-on report of the first few bullet hit lists: it answers "why did this shot not cross anything".
+inline void TraceReport(Trace& trace, int count, const char* reason)
+{
+    if (!g_api) {
+        return;
+    }
+    const long n = g_traceLog.fetch_add(1);
+    if (n >= 20) {
+        return;
+    }
+    g_api->Log("trace %ld: %s (hits=%d cap=%d range=%.2f)", n + 1, reason, count, trace.capacity,
+               trace.params.distance);
+    for (int i = 0; i < count && i < 4; ++i) {
+        const char* name = g::TemplateName(trace.out[i].entity);
+        g_api->Log("  hit%d d=%.2f blocking=%d flags=0x%x template=%s material=%d", i, trace.out[i].distance,
+                   g::IsBlocking(trace.out[i]) ? 1 : 0,
+                   trace.out[i].entity ? g::CollisionFlags(trace.out[i].entity) : 0u, name ? name : "<none>",
+                   g_config ? g_config->SurfaceMaterial(name) : -9);
+    }
+}
+
+inline thread_local Shot g_shots[MAX_SHOTS];
+inline thread_local int g_shotDepth = 0;
+inline thread_local Trace g_traces[MAX_SHOTS];
+inline thread_local int g_traceDepth = 0;
+inline thread_local int g_probing = 0;
+
+inline uint32_t NextRandom()
+{
+    uint32_t x = g_seed + (g_rng.fetch_add(1) + 1) * 0x9e3779b9u;
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+// 0..99
+inline int RollPercent()
+{
+    return static_cast<int>((static_cast<uint64_t>(NextRandom()) * 100u) >> 32);
+}
+
+inline Shot* Current()
+{
+    return g_shotDepth > 0 ? &g_shots[g_shotDepth - 1] : nullptr;
+}
+
+inline bool Enabled()
+{
+    return g_config && g_config->enabled;
+}
+
+inline void Debug(const char* format, ...)
+{
+    if (!g_config || !g_config->debug || !g_api) {
+        return;
+    }
+    va_list args;
+    va_start(args, format);
+    char line[512];
+    _vsnprintf_s(line, sizeof(line), _TRUNCATE, format, args);
+    va_end(args);
+    g_api->Log("%s", line);
+}
+
+// --- the hit list ---
+
+// A hit list this plugin is willing to rewrite. Anything odd is left exactly as the game produced it.
+inline bool ValidHits(const g::RaycastResult* hits, int count, int capacity, float range)
+{
+    if (count < 0 || count > capacity || count > MAX_HITS) {
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        const float distance = hits[i].distance;
+        if (!(distance >= -0.001f) || distance > range + 0.01f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline int FirstBlocking(const g::RaycastResult* hits, int count)
+{
+    int best = -1;
+    for (int i = 0; i < count; ++i) {
+        if (!g::IsBlocking(hits[i])) {
+            continue;
+        }
+        if (best < 0 || hits[i].distance < hits[best].distance) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+inline void MarkOne(Shot* shot, const g::RaycastResult& hit, float factor, float critFactor,
+                    float apFactor = 1.0f)
+{
+    if ((factor >= 0.999f && critFactor >= 0.999f && apFactor >= 0.999f) || !hit.entity) {
+        return;
+    }
+    for (int i = 0; i < shot->behindCount; ++i) {
+        AttenEntry& entry = shot->behind[i];
+        if (entry.entity != hit.entity) {
+            continue;
+        }
+        const float dx = hit.position.x - entry.x;
+        const float dy = hit.position.y - entry.y;
+        const float dz = hit.position.z - entry.z;
+        if (dx * dx + dy * dy + dz * dz > 1.0f) {
+            continue;
+        }
+        if (factor < entry.factor) {
+            entry.factor = factor;
+        }
+        if (critFactor < entry.critFactor) {
+            entry.critFactor = critFactor;
+        }
+        if (apFactor < entry.apFactor) {
+            entry.apFactor = apFactor;
+        }
+        return;
+    }
+    if (shot->behindCount >= MAX_RECORD) {
+        return;
+    }
+    AttenEntry& entry = shot->behind[shot->behindCount++];
+    entry.entity = hit.entity;
+    entry.x = hit.position.x;
+    entry.y = hit.position.y;
+    entry.z = hit.position.z;
+    entry.factor = factor;
+    entry.critFactor = critFactor;
+    entry.apFactor = apFactor;
+}
+
+inline void MarkBehind(Shot* shot, const g::RaycastResult* hits, int count, float from, float factor,
+                       float critFactor, float apFactor)
+{
+    for (int i = 0; i < count; ++i) {
+        if (!hits[i].entity || !(hits[i].distance > from + 0.0005f)) {
+            continue;
+        }
+        MarkOne(shot, hits[i], factor, critFactor, apFactor);
+    }
+}
+
+// Records the damage factor that applies from `distance` onwards. Kept sorted by distance so FactorAt can walk it.
+inline void AddDamageStep(Shot* shot, float distance, float factor)
+{
+    if (!shot || !std::isfinite(distance)) {
+        return;
+    }
+    int at;
+    if (shot->stepCount >= MAX_RECORD) {
+        if (distance >= shot->steps[MAX_RECORD - 1].distance) {
+            return; // the list is full with nearer steps
+        }
+        at = MAX_RECORD - 1;
+    } else {
+        at = shot->stepCount++;
+    }
+    while (at > 0 && shot->steps[at - 1].distance > distance) {
+        shot->steps[at] = shot->steps[at - 1];
+        --at;
+    }
+    shot->steps[at].distance = distance;
+    shot->steps[at].factor = factor;
+}
+
+// The damage factor for a hit at `distance`: the latest crossing or passed body in front of it.
+inline float FactorAt(const Shot* shot, float distance)
+{
+    float factor = 1.0f;
+    if (!shot) {
+        return factor;
+    }
+    for (int i = 0; i < shot->stepCount; ++i) {
+        if (!(shot->steps[i].distance < distance)) {
+            break;
+        }
+        factor = shot->steps[i].factor;
+    }
+    return factor;
+}
+
+// Traces onwards just past `anchor` and merges what it finds into trace.out. The pierced entity's own far faces are
+// skipped; a later entry face of the same entity (one wall entity can describe several rooms) stays in the list and
+// counts as the next obstacle.
+inline bool PassWall(Trace& trace, int* countOut, int anchor, g::Vec3* exitPoint)
+{
+    static thread_local g::RaycastResult prefix[MAX_HITS];
+    static thread_local g::RaycastResult tail[MAX_HITS];
+    static thread_local g::RaycastResult merged[MAX_HITS];
+
+    const g::RaycastResult entry = trace.out[anchor];
+    const int count = *countOut;
+
+    int prefixCount = 0;
+    for (int i = 0; i < count; ++i) {
+        if (i == anchor || trace.out[i].distance > entry.distance) {
+            continue;
+        }
+        if (g::IsBlocking(trace.out[i])) {
+            // A blocking hit within a few centimetres is the same obstacle: a double gate's second leaf, or the two
+            // faces of one thick door. Only a blocker clearly in front of the surface cancels the trace.
+            if (entry.distance - trace.out[i].distance > 0.05f) {
+                return false;
+            }
+            continue;
+        }
+        prefix[prefixCount++] = trace.out[i];
+    }
+
+    const int maxSteps = g_config->maxThicknessCm > 0 ? g_config->maxThicknessCm : 40;
+    for (int step = 1; step <= maxSteps; ++step) {
+        g::RaycastParams next = trace.params;
+        const float offset = entry.distance + 0.01f * static_cast<float>(step);
+        next.distance -= offset;
+        if (!(next.distance > 0.01f)) {
+            return false;
+        }
+        next.origin.x += next.unitDir.x * offset;
+        next.origin.y += next.unitDir.y * offset;
+        next.origin.z += next.unitDir.z * offset;
+
+        int found = 0;
+        {
+            ++g_probing;
+            found = g::Raycast(trace.world, &next, tail, MAX_HITS);
+            --g_probing;
+        }
+        if (found <= 0 || found >= MAX_HITS) {
+            return false;
+        }
+        for (int i = 0; i < found; ++i) {
+            if (!(tail[i].distance >= -0.001f) || tail[i].distance > next.distance + 0.01f) {
+                return false; // nonsense result: leave the shot alone
+            }
+        }
+
+        // Still inside the same surface? Then start further out.
+        bool inside = false;
+        for (int i = 0; i < found; ++i) {
+            if (tail[i].entity != entry.entity || !g::IsBlocking(tail[i])) {
+                continue;
+            }
+            const float facing = tail[i].normal.x * next.unitDir.x + tail[i].normal.y * next.unitDir.y +
+                                 tail[i].normal.z * next.unitDir.z;
+            if (tail[i].initialOverlap || tail[i].distance <= 0.0005f || facing > 0.0001f) {
+                inside = true;
+            } else if (!(facing < -0.0001f)) {
+                return false; // grazing the face: too ambiguous to be safe
+            }
+        }
+        if (inside) {
+            continue;
+        }
+
+        int outCount = prefixCount;
+        std::memcpy(merged, prefix, static_cast<size_t>(prefixCount) * sizeof(g::RaycastResult));
+        for (int i = 0; i < found; ++i) {
+            if (tail[i].entity && !g::IsBlocking(tail[i])) {
+                bool known = false;
+                for (int j = 0; j < outCount; ++j) {
+                    if (merged[j].entity == tail[i].entity) {
+                        known = true;
+                        break;
+                    }
+                }
+                if (known) {
+                    continue;
+                }
+            }
+            if (outCount >= trace.capacity || outCount >= MAX_HITS) {
+                return false;
+            }
+            merged[outCount] = tail[i];
+            merged[outCount].distance += offset;
+            ++outCount;
+        }
+
+        for (int i = 1; i < outCount; ++i) {
+            const g::RaycastResult item = merged[i];
+            int j = i;
+            while (j > 0 && merged[j - 1].distance > item.distance) {
+                merged[j] = merged[j - 1];
+                --j;
+            }
+            merged[j] = item;
+        }
+
+        std::memcpy(trace.out, merged, static_cast<size_t>(outCount) * sizeof(g::RaycastResult));
+        *countOut = outCount;
+        *exitPoint = next.origin;
+        return true;
+    }
+    return false;
+}
+
+// The shield's piercing protection level, or -1 when the human is not holding a shield. Three protection arcs are
+// stored; the strongest one is used.
+inline bool IsStunned(void* human)
+{
+    if (!human || !g::Human_stunnedUntil.Resolved() || !g::GameServer_serverTime.Resolved() ||
+        !g::g_pGameServer.Resolved()) {
+        return false;
+    }
+    void* server = *g::g_pGameServer;
+    if (!server) {
+        return false;
+    }
+    const int32_t until = g::Human_stunnedUntil(human);
+    if (until <= 0) {
+        return false;
+    }
+    const int32_t now = static_cast<int32_t>(g::GameServer_serverTime(server));
+    return until > now;
+}
+
+inline bool IsKnockedBackCommand(void* human)
+{
+    if (!human || !g::HumanCmdKnockedBack.Resolved() || !g::Human_commandsQueue.Resolved() ||
+        !g::CommandQueue_data.Resolved() || !g::CommandQueue_head.Resolved() ||
+        !g::CommandQueue_tail.Resolved()) {
+        return false;
+    }
+    unsigned char* queue = reinterpret_cast<unsigned char*>(human) + g::Human_commandsQueue.Offset();
+    const int32_t dataAt = g::CommandQueue_data.Offset();
+    const uint32_t head = g::CommandQueue_head(queue);
+    const uint32_t tail = g::CommandQueue_tail(queue);
+    if (tail < head || tail - head > 32) {
+        return false;
+    }
+    const int32_t want = static_cast<int32_t>(g::HumanCmdKnockedBack.Get());
+    for (uint32_t i = head; i < tail; ++i) {
+        const g::Command* command = reinterpret_cast<const g::Command*>(
+            queue + dataAt + static_cast<size_t>(i & 31u) * sizeof(g::Command));
+        if (command->type == want) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool IsBeingControlled(void* human);
+
+inline bool IsPinned(void* human)
+{
+    if (!human || !g::Human_suppressedStatus.Resolved()) {
+        return false;
+    }
+    const int32_t status = g::Human_suppressedStatus(human);
+    return status == 2; // PINNED (red, curled); yellow SUPPRESSED (1) may still return fire
+}
+
+inline bool IsReactionIncapacitated(void* human)
+{
+    if (IsBeingControlled(human)) {
+        return true;
+    }
+    if (IsPinned(human)) {
+        return true;
+    }
+    if (IsStunned(human)) {
+        return true;
+    }
+    if (IsKnockedBackCommand(human)) {
+        return true;
+    }
+    if (g::Human_isSurrendered.Resolved() && g::Human_isSurrendered(human)) {
+        return true;
+    }
+    return g::Human_isArrested.Resolved() && g::Human_isArrested(human);
+}
+
+inline bool IsBeingControlled(void* human)
+{
+    if (!human) {
+        return false;
+    }
+    if (g::Human_isControlable.Resolved() && g::Human_isControlable(human)) {
+        return true;
+    }
+    if (!g::Human_brain.Resolved()) {
+        return false;
+    }
+    void* brain = g::Human_brain(human);
+    if (!brain) {
+        return false;
+    }
+    if (dk2ml::At<int32_t>(brain, 16) != 1) {
+        return false; // EBrain_NPC only; BrainPlayer has a different layout at +48
+    }
+    // AI::BrainNPC::m_currentBehavior at +48; sBehaviorDefinition::name is a
+    // HashedString whose first field is the raw char*.
+    void* behavior = dk2ml::At<void*>(brain, 48);
+    const char* name = behavior ? dk2ml::At<const char*>(behavior, 0) : nullptr;
+    return name && std::strcmp(name, "BeingControlled") == 0;
+}
+
+inline int ShieldProtection(void* human)
+{
+    if (!human || !g::Equipment_template.Resolved() || !g::EquipmentTemplate_type.Resolved()) {
+        return -1;
+    }
+    int best = -1;
+    auto consider = [&](void* item) {
+        if (!item) {
+            return;
+        }
+        void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
+        if (!tmpl) {
+            return;
+        }
+        if (dk2ml::At<int32_t>(tmpl, g::EquipmentTemplate_type.Offset()) != g::EquipmentTypeShield) {
+            return;
+        }
+        if (best < 0) {
+            best = 0;
+        }
+        if (!g::Armor_protectionArcs.Resolved()) {
+            return;
+        }
+        const size_t arcs = g::Armor_protectionArcs.Offset();
+        for (int arc = 0; arc < 3; ++arc) {
+            const int level = dk2ml::At<int32_t>(tmpl, arcs + static_cast<size_t>(arc) * 12 + 8);
+            if (level > best) {
+                best = level;
+            }
+        }
+    };
+    // A shield operator can fire a pistol while the shield stays equipped; other mods keep the shield in the
+    // inventory instead. Cover both layouts.
+    if (g::Human_equipped.Resolved()) {
+        consider(dk2ml::At<void*>(human, g::Human_equipped.Offset()));
+    }
+    if (g::Human_inventory.Resolved()) {
+        const size_t inventory = g::Human_inventory.Offset();
+        for (int slot = 0; slot < 27; ++slot) {
+            consider(dk2ml::At<void*>(human, inventory + static_cast<size_t>(slot) * 8));
+        }
+    }
+    return best > 0 ? best : -1;
+}
+
+// Strongest piercing protection level of the body armour in the human's inventory, or -1 when it has none.
+inline int BodyArmorProtection(void* human)
+{
+    if (!human || !g::Human_inventory.Resolved() || !g::Equipment_template.Resolved() ||
+        !g::EquipmentTemplate_type.Resolved() || !g::Armor_protectionArcs.Resolved()) {
+        return -1;
+    }
+    const size_t inventory = g::Human_inventory.Offset();
+    int best = -1;
+    for (int slot = 0; slot < g::InventorySlots; ++slot) {
+        void* item = dk2ml::At<void*>(human, inventory + static_cast<size_t>(slot) * 8);
+        if (!item) {
+            continue;
+        }
+        void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
+        if (!tmpl) {
+            continue;
+        }
+        if (dk2ml::At<int32_t>(tmpl, g::EquipmentTemplate_type.Offset()) != g::EquipmentTypeArmor) {
+            continue;
+        }
+        int level = 0;
+        for (int arc = 0; arc < 3; ++arc) {
+            const int value = dk2ml::At<int32_t>(tmpl, g::Armor_protectionArcs.Offset() +
+                                                           static_cast<size_t>(arc) * 12 + 8);
+            if (value > level) {
+                level = value;
+            }
+        }
+        if (level > best) {
+            best = level;
+        }
+    }
+    return best;
+}
+
+// --- armor penetration / blunt damage module ---------------------------------------------------------------
+//
+// The game's own Human_Server::TakeDamage selects a coverage arc, rolls coveragePercent, and records a blocked
+// armor event in Damage::flag_armorHit. This module intentionally does not roll coverage again. It only rewrites
+// the damage when that native event occurred, using the original ammo range and the selected ProtectionArc.
+
+struct ArmorArc {
+    float degrees = 0.0f;
+    float coverage = 0.0f;
+    float protection = 0.0f;
+    bool valid = false;
+};
+
+inline float AutoArmorReferenceMax = 0.0f;
+inline float AutoHelmetReferenceMax = 0.0f;
+
+inline float AttributeValue(const std::string& tag, const char* name)
+{
+    const std::string token = std::string(name) + "=\"";
+    const size_t at = tag.find(token);
+    if (at == std::string::npos) {
+        return 0.0f;
+    }
+    const size_t begin = at + token.size();
+    const size_t end = tag.find('"', begin);
+    if (end == std::string::npos) {
+        return 0.0f;
+    }
+    return static_cast<float>(strtod(tag.substr(begin, end - begin).c_str(), nullptr));
+}
+
+inline void ScanArmorReferenceFile(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return;
+    }
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::regex block(R"re(<(Armor|Helmet|HelmetNVG)\b[^>]*>([\s\S]*?)</\1>)re");
+    const std::regex arc(R"re(<ProtectionArc\b[^>]*>)re");
+    for (std::sregex_iterator it(text.begin(), text.end(), block), end; it != end; ++it) {
+        const std::string kind = (*it)[1].str();
+        const std::string body = (*it)[2].str();
+        for (std::sregex_iterator a(body.begin(), body.end(), arc), ae; a != ae; ++a) {
+            const std::string tag = (*a)[0].str();
+            const float coverage = AttributeValue(tag, "coveragePercent");
+            const float level = AttributeValue(tag, "piercingProtectionLevel");
+            if (coverage <= 0.0f || level <= 0.0f) {
+                continue;
+            }
+            if (kind == "Armor") {
+                if (level > AutoArmorReferenceMax) {
+                    AutoArmorReferenceMax = level;
+                }
+            } else if (level > AutoHelmetReferenceMax) {
+                AutoHelmetReferenceMax = level;
+            }
+        }
+    }
+}
+
+inline void LoadArmorReferenceMaxima(const wchar_t* gameDir)
+{
+    AutoArmorReferenceMax = 0.0f;
+    AutoHelmetReferenceMax = 0.0f;
+    if (!gameDir || !*gameDir) {
+        return;
+    }
+    const std::filesystem::path game(gameDir);
+    std::error_code ec;
+    const std::filesystem::path equipment = game / L"data/equipment";
+    for (const auto& entry : std::filesystem::directory_iterator(equipment, ec)) {
+        if (entry.is_regular_file(ec) && entry.path().extension() == L".xml") {
+            ScanArmorReferenceFile(entry.path());
+        }
+    }
+    const std::filesystem::path roots[] = {
+        game / L"mods", game / L"mods_upload", game.parent_path().parent_path() / L"workshop/content/1239080"};
+    for (const auto& root : roots) {
+        for (const auto& mod : std::filesystem::directory_iterator(root, ec)) {
+            if (!mod.is_directory(ec)) {
+                continue;
+            }
+            const std::filesystem::path modEquipment = mod.path() / L"equipment";
+            std::error_code ec2;
+            for (const auto& file : std::filesystem::directory_iterator(modEquipment, ec2)) {
+                if (file.is_regular_file(ec2) && file.path().extension() == L"xml") {
+                    ScanArmorReferenceFile(file.path());
+                }
+            }
+        }
+    }
+}
+
+inline ArmorArc ReadArmorArc(void* templatePtr, int index)
+{
+    ArmorArc arc;
+    if (!templatePtr || !g::Armor_protectionArcs.Resolved() || index < 0 || index > 2) {
+        return arc;
+    }
+    const size_t at = g::Armor_protectionArcs.Offset() + static_cast<size_t>(index) * 12;
+    arc.degrees = static_cast<float>(dk2ml::At<int32_t>(templatePtr, at));
+    arc.coverage = dk2ml::At<float>(templatePtr, at + 4);
+    arc.protection = static_cast<float>(dk2ml::At<int32_t>(templatePtr, at + 8));
+    arc.valid = arc.degrees > 0.0f && arc.coverage > 0.0f && arc.protection > 0.0f;
+    return arc;
+}
+
+inline void* EquipmentByType(void* human, int32_t type)
+{
+    if (!human) {
+        return nullptr;
+    }
+    if (g::GetEquipmentByType.Resolved()) {
+        void* item = g::GetEquipmentByType(human, type);
+        if (item) {
+            return item;
+        }
+    }
+    if (!g::Human_inventory.Resolved() || !g::Equipment_template.Resolved() ||
+        !g::EquipmentTemplate_type.Resolved()) {
+        return nullptr;
+    }
+    const size_t inventory = g::Human_inventory.Offset();
+    for (int slot = 0; slot < g::InventorySlots; ++slot) {
+        void* item = dk2ml::At<void*>(human, inventory + static_cast<size_t>(slot) * 8);
+        if (!item) {
+            continue;
+        }
+        void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
+        if (tmpl && dk2ml::At<int32_t>(tmpl, g::EquipmentTemplate_type.Offset()) == type) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+inline void* EquipmentTemplateOf(void* item)
+{
+    if (!item || !g::Equipment_template.Resolved()) {
+        return nullptr;
+    }
+    return dk2ml::At<void*>(item, g::Equipment_template.Offset());
+}
+
+inline ArmorArc SelectTorsoArc(void* human, const g::Vec3& shotDirection, bool useProtectionArc)
+{
+    void* item = EquipmentByType(human, g::EquipmentTypeArmor);
+    void* tmpl = EquipmentTemplateOf(item);
+    if (!tmpl) {
+        return ArmorArc{};
+    }
+    ArmorArc arcs[3] = {ReadArmorArc(tmpl, 0), ReadArmorArc(tmpl, 1), ReadArmorArc(tmpl, 2)};
+    if (!useProtectionArc) {
+        for (const ArmorArc& arc : arcs) {
+            if (arc.valid && arc.degrees >= 360.0f) {
+                return arc;
+            }
+        }
+        ArmorArc best;
+        for (const ArmorArc& arc : arcs) {
+            if (arc.valid && arc.degrees > best.degrees) {
+                best = arc;
+            }
+        }
+        return best;
+    }
+    g::Vec3 facing{1.0f, 0.0f, 0.0f};
+    if (g::Human_aimDirection.Resolved()) {
+        facing = g::Human_aimDirection(human).current;
+    }
+    const float fx = facing.x;
+    const float fz = facing.z;
+    const float ix = -shotDirection.x;
+    const float iz = -shotDirection.z;
+    const float fl = std::sqrt(fx * fx + fz * fz);
+    const float il = std::sqrt(ix * ix + iz * iz);
+    if (fl < 0.001f || il < 0.001f) {
+        for (const ArmorArc& arc : arcs) {
+            if (arc.valid && arc.degrees >= 360.0f) {
+                return arc;
+            }
+        }
+        return ArmorArc{};
+    }
+    float dot = (fx * ix + fz * iz) / (fl * il);
+    dot = dot < -1.0f ? -1.0f : (dot > 1.0f ? 1.0f : dot);
+    const float angle = std::acos(dot) * 57.2957795f;
+    ArmorArc best;
+    for (const ArmorArc& arc : arcs) {
+        if (arc.valid && angle <= arc.degrees * 0.5f && (!best.valid || arc.degrees < best.degrees)) {
+            best = arc;
+        }
+    }
+    if (best.valid) {
+        return best;
+    }
+    for (const ArmorArc& arc : arcs) {
+        if (arc.valid && arc.degrees >= 360.0f) {
+            return arc;
+        }
+    }
+    return ArmorArc{};
+}
+
+inline ArmorArc SelectHelmetArc(void* human)
+{
+    void* item = EquipmentByType(human, g::EquipmentTypeHelmet);
+    if (!item) {
+        item = EquipmentByType(human, g::EquipmentTypeHelmetNVG);
+    }
+    void* tmpl = EquipmentTemplateOf(item);
+    if (!tmpl) {
+        return ArmorArc{};
+    }
+    ArmorArc best;
+    for (int i = 0; i < 3; ++i) {
+        const ArmorArc arc = ReadArmorArc(tmpl, i);
+        if (!arc.valid) {
+            continue;
+        }
+        if (arc.degrees >= 360.0f) {
+            return arc;
+        }
+        if (arc.degrees > best.degrees) {
+            best = arc;
+        }
+    }
+    return best;
+}
+
+inline float ArmorProbability(float diff, int preset)
+{
+    float p = 0.0f;
+    if (preset == 0) { // vanilla: deterministic armour level comparison
+        return diff >= 0.0f ? 1.0f : 0.0f;
+    }
+    // Piecewise curve shared by realistic/custom (P0 15%) and hardcore (P0 20%):
+    // 0% at diff <= -5; 0-P0 below 0; P0-50% to +5; 50-95% to +10; 95-100% to +15.
+    const float p0 = preset == 2 ? 0.20f : 0.15f;
+    if (diff <= -5.0f) {
+        p = 0.0f;
+    } else if (diff < 0.0f) {
+        p = p0 * (diff + 5.0f) / 5.0f;
+    } else if (diff < 5.0f) {
+        p = p0 + (0.50f - p0) * diff / 5.0f;
+    } else if (diff < 10.0f) {
+        p = 0.50f + (diff - 5.0f) * 0.09f;
+    } else if (diff < 15.0f) {
+        p = 0.95f + (diff - 10.0f) * 0.01f;
+    } else {
+        p = 1.0f;
+    }
+    return p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
+}
+
+inline float ArmorReduction(float thr, float pen, const cfg::Settings& settings)
+{
+    if (!settings.armorDamagePenalty) {
+        return 0.0f;
+    }
+    const float cap = settings.armorPreset == 3 ? settings.armorReductionMax :
+                      (settings.armorPreset == 2 ? 0.50f : 0.40f);
+    float reduction = (thr - pen + 15.0f) / 15.0f * 0.40f;
+    if (reduction < 0.0f) {
+        reduction = 0.0f;
+    }
+    if (reduction > cap) {
+        reduction = cap;
+    }
+    return reduction;
+}
+
+inline float ArmorReferenceMax(bool helmet)
+{
+    const bool useAuto = helmet ? g_config->helmetReferenceAuto : g_config->armorReferenceAuto;
+    const float fallback = helmet ? 45.0f : 70.0f;
+    if (useAuto) {
+        const float scanned = helmet ? AutoHelmetReferenceMax : AutoArmorReferenceMax;
+        return scanned > 0.0f ? scanned : fallback;
+    }
+    return helmet ? g_config->helmetReferenceMax : g_config->armorReferenceMax;
+}
+
+struct ArmorOutcome {
+    float diff = 0.0f;
+    float probability = 0.0f;
+    float reduction = 0.0f;
+    float finalDamage = 0.0f;
+    float bluntDamage = 0.0f;
+    bool penetrated = false;
+};
+
+inline ArmorOutcome EvaluateArmor(float thr, float pen, float baseDamage, float bluntBaseDamage,
+                                  float referenceMax, bool helmet, float roll, const cfg::Settings& settings)
+{
+    ArmorOutcome out;
+    out.diff = pen - thr;
+    out.probability = settings.armorPenetrationEnabled ? ArmorProbability(out.diff, settings.armorPreset) : 0.0f;
+    if (settings.armorTestMode == 1) {
+        out.probability = 1.0f;
+    } else if (settings.armorTestMode == 2) {
+        out.probability = 0.0f;
+    }
+    out.penetrated = roll < out.probability;
+    out.reduction = ArmorReduction(thr, pen, settings);
+    out.finalDamage = baseDamage * (1.0f - out.reduction);
+    const float ratio = referenceMax > 0.0f ? std::min(1.0f, std::max(0.0f, thr / referenceMax)) : 0.0f;
+    if (!settings.armorBluntEnabled) {
+        out.bluntDamage = 0.0f;
+    } else {
+        float scale = settings.armorBluntScale;
+        if (helmet) {
+            scale *= settings.helmetBluntScale;
+        }
+        out.bluntDamage = bluntBaseDamage * settings.armorBluntThroughput * scale * (1.0f - ratio);
+    }
+    return out;
+}
+
+inline void RunArmorAcceptanceTests()
+{
+    if (!g_api || !g_config) {
+        return;
+    }
+    const cfg::Settings original = *g_config;
+    cfg::Settings s = original;
+    s.armorEnabled = true;
+    s.armorPenetrationEnabled = true;
+    s.armorBluntEnabled = true;
+    s.armorDamagePenalty = true;
+    s.armorBluntThroughput = 0.06f;
+    s.armorBluntScale = 1.0f;
+    s.helmetBluntScale = 1.0f;
+    s.armorPreset = 1;
+    s.armorTestMode = 0;
+    struct Case {
+        const char* name;
+        float pen;
+        float thr;
+        float ref;
+        bool helmet;
+    };
+    const Case cases[] = {
+        {"pen50 thr59", 50.0f, 59.0f, 70.0f, false},
+        {"pen50 thr56", 50.0f, 56.0f, 70.0f, false},
+        {"helmet pen50 thr40", 50.0f, 40.0f, 45.0f, true},
+        {"pen50 thr100", 50.0f, 100.0f, 100.0f, false},
+        {"pen120 thr100", 120.0f, 100.0f, 100.0f, false},
+        {"helmet blunt thr40", 50.0f, 40.0f, 45.0f, true},
+    };
+    for (const Case& c : cases) {
+        const ArmorOutcome out = EvaluateArmor(c.thr, c.pen, 50.0f, 50.0f, c.ref, c.helmet, 0.0f, s);
+        g_api->Log("armor acceptance %s: diff=%.1f p=%.4f red=%.4f penDmg=%.2f blunt=%.3f", c.name, out.diff,
+                   out.probability, out.reduction, out.finalDamage, out.bluntDamage);
+    }
+}
+
+
+inline bool HasFirearm(void* enemy)
+{
+    if (!enemy || !g::Human_equipped.Resolved() || !g::Firearm_shootsBullets.Resolved()) {
+        return false;
+    }
+    void* item = dk2ml::At<void*>(enemy, g::Human_equipped.Offset());
+    if (!item) {
+        return false;
+    }
+    return (dk2ml::At<uint8_t>(item, g::Firearm_shootsBullets.Offset()) & 0xFF) != 0;
+}
+
+inline int WeaponRoundsLeft(void* enemy)
+{
+    if (!enemy || !g::Human_equipped.Resolved() || !g::Equipment_template.Resolved() ||
+        !g::EquipmentTemplate_type.Resolved() || !g::Equipment_quantity.Resolved()) {
+        return 0;
+    }
+    void* item = dk2ml::At<void*>(enemy, g::Human_equipped.Offset());
+    if (!item) {
+        return 0;
+    }
+    void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
+    if (!tmpl || dk2ml::At<int32_t>(tmpl, g::EquipmentTemplate_type.Offset()) != 0) {
+        return 0;
+    }
+    return dk2ml::At<int32_t>(item, g::Equipment_quantity.Offset()) & 0xFFFF;
+}
+
+inline int WeaponMagSize(void* enemy)
+{
+    if (!enemy || !g::Human_equipped.Resolved() || !g::Firearm_magSize.Resolved()) {
+        return 0;
+    }
+    void* item = dk2ml::At<void*>(enemy, g::Human_equipped.Offset());
+    if (!item) {
+        return 0;
+    }
+    return dk2ml::At<uint16_t>(item, g::Firearm_magSize.Offset());
+}
+
+inline void WeaponReactionProfile(void* enemy, int* gapMs, int* shots)
+{
+    *gapMs = 180;
+    *shots = 3;
+    if (!enemy || !g::Human_equipped.Resolved() || !g::Equipment_template.Resolved()) {
+        return;
+    }
+    void* item = dk2ml::At<void*>(enemy, g::Human_equipped.Offset());
+    if (!item) {
+        return;
+    }
+    void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
+    if (!tmpl) {
+        return;
+    }
+    const char* name = dk2ml::At<const char*>(tmpl, 40); // Equipment_Template::name.m_pString
+    if (!name) {
+        return;
+    }
+    if (strstr(name, "M870") || strstr(name, "KSG") || strstr(name, "Saiga") || strstr(name, "SPAS") ||
+        strstr(name, "Nova") || strstr(name, "12GA") || strstr(name, "Breacher") || strstr(name, "TAC14") ||
+        strstr(name, "shotgun") || strstr(name, "Shotgun")) {
+        *gapMs = 650;
+        *shots = 2;
+        return;
+    }
+    if (strstr(name, "M9") || strstr(name, "Glock") || strstr(name, "USP") || strstr(name, "1911") ||
+        strstr(name, "P226") || strstr(name, "MK23") || strstr(name, "FiveSeven") || strstr(name, "Pistol") ||
+        strstr(name, "pistol")) {
+        *gapMs = 230;
+        *shots = 3;
+        return;
+    }
+    if (strstr(name, "Bolt") || strstr(name, "Mosin") || strstr(name, "Kar98") || strstr(name, "M24") ||
+        strstr(name, "M40") || strstr(name, "R700") || strstr(name, "AWM") || strstr(name, "SV98") ||
+        strstr(name, "TRG") || strstr(name, "Scout") || strstr(name, "Lee") || strstr(name, "Sniper") ||
+        strstr(name, "bolt") || strstr(name, "sniper")) {
+        *gapMs = 900;
+        *shots = 1;
+    }
+}
+
+inline void QueueCoverReaction(void* enemy, void* shooter, const g::Vec3& sourcePos, bool suppressed,
+                               bool forceCounter = false, bool ignoreCoverChance = false)
+{
+    if (g_wallPenOwnsAi) {
+        return;
+    }
+    if (!enemy || !shooter || !g_config || !g_config->aiCoverReaction ||
+        !g::HumanTryShootingFirearm.Resolved() ||
+        (!ignoreCoverChance && g_config->aiCoverChance <= 0) || IsReactionIncapacitated(enemy) ||
+        !HasFirearm(enemy) ||
+        !g::Entity_origin.Resolved() || !g::Human_humanType.Resolved() || g::Human_humanType(shooter) != 0) {
+        return; // only player-side shots may trigger enemy reactions
+    }
+    for (CoverReaction& reaction : g_coverReactions) {
+        if (reaction.enemy == enemy) {
+            if (reaction.kind == 0) {
+                reaction.shooter = shooter;
+                reaction.targetPos = sourcePos; // new sound from a new position: turn the existing plan
+                reaction.firearmTargetReady = false;
+                reaction.targetExpire = GameNow() +
+                    static_cast<unsigned long long>(g_config->aiTargetMemoryMs);
+            }
+            return; // one active plan per enemy
+        }
+    }
+    if (!ignoreCoverChance && RollPercent() >= g_config->aiCoverChance) {
+        return;
+    }
+    for (CoverReaction& reaction : g_coverReactions) {
+        if (reaction.enemy) {
+            continue;
+        }
+        const int kind = 0;
+        int gap = 0;
+        int unusedShots = 0;
+        (void)unusedShots;
+        const int rounds = WeaponRoundsLeft(enemy);
+        if (kind == 0 && rounds <= 0) {
+            return;
+        }
+        const unsigned long long now = GameNow();
+        reaction.enemy = enemy;
+        reaction.shooter = shooter;
+        reaction.kind = kind;
+        reaction.targetPos = sourcePos; // gun muzzle at trigger time; never follows a moving character
+        reaction.firearmTargetReady = false;
+        reaction.due = now + static_cast<unsigned long long>(g_config->aiCoverDelayMs);
+        reaction.nextShot = reaction.due;
+        reaction.targetExpire = now + static_cast<unsigned long long>(g_config->aiTargetMemoryMs);
+        reaction.gapMs = gap;
+        reaction.shotsLeft = rounds;
+        if (g_api && g_aiCoverShots.fetch_add(1) < 8) {
+            const char* name = g::TemplateName(enemy);
+            g_api->Log("cover reaction queued: %s%s (%s) ammo=%d", name ? name : "?",
+                       suppressed ? " (suppressed)" : "", kind ? "duck" : "counter", rounds);
+        }
+        return;
+    }
+}
+
+inline bool OtherEnemyBlocksLine(void* enemy, const g::Vec3& to, float distance)
+{
+    if (!enemy || !g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Entity_health.Resolved() || !g::Human_humanType.Resolved()) {
+        return false;
+    }
+    const g::Vec3 from = g::Entity_origin(enemy);
+    g::Vec3 d{to.x - from.x, 0.0f, to.z - from.z};
+    const float len = std::sqrt(d.x * d.x + d.z * d.z);
+    if (len < 0.1f) {
+        return false;
+    }
+    d.x /= len;
+    d.z /= len;
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return false;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || human == enemy || !(g::Entity_health(human) > 0.0f) ||
+            g::Human_humanType(human) != 1) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(human);
+        const float t = (p.x - from.x) * d.x + (p.z - from.z) * d.z;
+        if (t < 0.5f || t > distance - 0.5f) {
+            continue;
+        }
+        const float px = p.x - from.x - d.x * t;
+        const float pz = p.z - from.z - d.z * t;
+        if (px * px + pz * pz < 0.85f * 0.85f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline int IssueShootCommand(void* enemy, void* targetHuman, const g::Vec3& aimDirection,
+                            const g::Vec3& targetPos, g::FirearmTarget& target, bool resetTarget);
+
+inline void ProcessCoverReactionFor(void* enemy)
+{
+    if (g_wallPenOwnsAi) {
+        return;
+    }
+    if (!enemy || !g_config || !g_config->aiCoverReaction || !g::CmdAimInDirection.Resolved() ||
+        !g::Human_ReadyFirearm.Resolved() || !g::HumanTryShootingFirearm.Resolved() ||
+        !g::Entity_origin.Resolved()) {
+        return;
+    }
+    const unsigned long long now = GameNow();
+    for (CoverReaction& reaction : g_coverReactions) {
+        if (reaction.enemy != enemy) {
+            continue;
+        }
+        if (!reaction.fired && reaction.kind == 0 && reaction.targetExpire != 0 && now > reaction.targetExpire) {
+            reaction = CoverReaction{};
+            continue;
+        }
+        if (now < reaction.nextShot) {
+            continue;
+        }
+        void* shooter = reaction.shooter;
+        if (!shooter || (g::Entity_health.Resolved() && !(g::Entity_health(enemy) > 0.0f)) ||
+            IsReactionIncapacitated(enemy)) {
+            if (g_api) {
+                const char* name = g::TemplateName(enemy);
+                g_api->Log("cover reaction end: %s shooter/health/control", name ? name : "?");
+            }
+            reaction = CoverReaction{};
+            return;
+        }
+        if (!reaction.movementStopped && g::Human_brain.Resolved() && g::GotoStop.Resolved() &&
+            g::GotoMoving.Resolved() && g::GotoReached.Resolved()) {
+            void* brain = g::Human_brain(enemy);
+            if (brain) {
+                void* movement = dk2ml::At<void*>(brain, 120);
+                if (movement && dk2ml::At<uint8_t>(movement, g::GotoMoving.Offset()) != 0) {
+                    g::GotoStop(movement, static_cast<int>(g::GotoReached.Get()));
+                }
+                reaction.movementStopped = true;
+            }
+        }
+        const g::Vec3 from = g::Entity_origin(enemy);
+        const g::Vec3 to = reaction.targetPos; // frozen at trigger time: never track a moving friendly
+        g::Vec3 direction{to.x - from.x, 0.0f, to.z - from.z};
+        const float length = std::sqrt(direction.x * direction.x + direction.z * direction.z);
+        if (length < 0.1f || length > static_cast<float>(g_config->aiCoverRange)) {
+            if (g_api) {
+                const char* name = g::TemplateName(enemy);
+                g_api->Log("cover reaction end: %s range %.1f", name ? name : "?", length);
+            }
+            reaction = CoverReaction{};
+            return;
+        }
+        direction.x /= length;
+        direction.z /= length;
+        if (g::Human_HasFriendliesInLOF.Resolved()) {
+            const g::Vec2 focus{to.x, to.z};
+            if (g::Human_HasFriendliesInLOF(enemy, focus, 0.75f, false)) {
+                reaction.nextShot = now + 250; // do not fire through another enemy
+                return;
+            }
+        }
+        if (g::Human_equipped.Resolved() && g::Equipment_state.Resolved()) {
+            void* weapon = dk2ml::At<void*>(enemy, g::Human_equipped.Offset());
+            if (weapon) {
+                const int state = dk2ml::At<int32_t>(weapon, g::Equipment_state.Offset());
+                if (state != 5) { // FIREARM_STATE_READIED
+                    g::Human_ReadyFirearm(enemy);
+                    reaction.nextShot = now + 100;
+                    return;
+                }
+            }
+        }
+        g::CmdAimInDirection(enemy, &direction);
+        const int shootResult = IssueShootCommand(enemy, shooter, direction, to,
+                                                  reaction.firearmTarget, !reaction.firearmTargetReady);
+        reaction.firearmTargetReady = true;
+        if (shootResult == 1) { // AIMING
+            reaction.nextShot = now + 50;
+            return;
+        }
+        if (shootResult != 2) { // WAITING, NEED_RELOAD or missing setup
+            ++reaction.attempts;
+            if (reaction.attempts == 5 && g_api) {
+                const char* name = g::TemplateName(enemy);
+                g_api->Log("cover reaction: %s waiting for firearm", name ? name : "?");
+            }
+            reaction.nextShot = now + 250;
+            return;
+        }
+        reaction.attempts = 0;
+        reaction.fired = true;
+        --reaction.shotsLeft;
+        if (reaction.shotsLeft <= 0) {
+            if (g_api && g_aiCoverShots.load() < 16) {
+                const char* name = g::TemplateName(enemy);
+                g_api->Log("cover reaction: %s magazine empty", name ? name : "?");
+            }
+            if (g::FirearmReload.Resolved() && g::Human_equipped.Resolved()) {
+                void* weapon = dk2ml::At<void*>(enemy, g::Human_equipped.Offset());
+                if (weapon) {
+                    g::FirearmReload(weapon, nullptr);
+                }
+            }
+            reaction = CoverReaction{}; // stop after the magazine
+        } else {
+            reaction.nextShot = now + static_cast<unsigned long long>(reaction.gapMs);
+        }
+        return;
+    }
+}
+
+inline int IssueShootCommand(void* enemy, void* targetHuman, const g::Vec3& aimDirection,
+                            const g::Vec3& targetPos, g::FirearmTarget& target, bool resetTarget)
+{
+    if (!enemy || !targetHuman || !g::HumanTryShootingFirearm.Resolved() ||
+        !g::Human_equipped.Resolved() || !g::Human_inventory.Resolved() || !g::Entity_origin.Resolved()) {
+        return -1;
+    }
+    void* weapon = g::Human_equipped(enemy);
+    if (!weapon) {
+        return -1;
+    }
+    int slot = -1;
+    for (int i = 0; i < g::InventorySlots; ++i) {
+        if (dk2ml::At<void*>(enemy, g::Human_inventory.Offset() + static_cast<size_t>(i) * 8) == weapon) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return -1;
+    }
+    const g::Vec3 from = g::Entity_origin(enemy);
+    const float dx = targetPos.x - from.x;
+    const float dz = targetPos.z - from.z;
+    if (resetTarget) {
+        target = g::FirearmTarget{};
+        if (g::ResetAttackSequence.Resolved()) {
+            g::ResetAttackSequence(&target);
+        }
+    }
+    // The native player path clears this and aims at state.pos; keeping it set makes the native
+    // aim path track an entity instead of accepting the already frozen reaction target.
+    target.pHuman = nullptr;
+    target.previousTargetPosition = g::Vec2{targetPos.x, targetPos.z};
+    target.state.pos = g::Vec2{targetPos.x, targetPos.z};
+    target.state.dir = aimDirection;
+    target.state.distance = std::sqrt(dx * dx + dz * dz);
+    target.state.los.state = 2; // LOS_ENEMY
+    target.state.radius = 0.25f;
+    target.state.flags[11] = 1; // sFirearmTarget::sState::blindFiring
+    target.flags = static_cast<unsigned char>(
+        g::FirearmTargetUseBlindFire.Resolved() ? g::FirearmTargetUseBlindFire.Get() : 1);
+    target.firearm = weapon;
+    if (resetTarget && g::ChooseAndInitAttackType.Resolved()) {
+        // Native blind-fire selection: USE_BLIND_FIRE makes ChooseAndInitAttackType pick BlindFire_*.
+        g::ChooseAndInitAttackType(weapon, &target);
+    }
+    const int result = g::HumanTryShootingFirearm(enemy, &target);
+    static std::atomic<long> calls{0};
+    if (g_api && calls.fetch_add(1) < 8) {
+        const char* name = g::TemplateName(enemy);
+        g_api->Log("AI shoot: %s result=%d", name ? name : "?", result);
+    }
+    return result;
+}
+
+inline std::atomic<long> g_doorAmbushes{0};
+
+inline bool IsDoorEntity(void* entity)
+{
+    if (!entity || !g::Door_typeList.Resolved()) {
+        return false;
+    }
+    void* list = g::Door_typeList.Address();
+    if (!list) {
+        return false;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        if (node->owner == entity) {
+            return true;
+        }
+        node = reinterpret_cast<GameNode*>(node->next);
+    }
+    return false;
+}
+
+inline bool DoorIsClosed(void* door)
+{
+    return door && g::Door_state.Resolved() && g::DoorClosed.Resolved() &&
+           g::Door_state(door) == static_cast<int32_t>(g::DoorClosed.Get());
+}
+
+inline void* DoorById(uint32_t id)
+{
+    if (!id || !g::Door_typeList.Resolved() || !g::Entity_id.Resolved()) {
+        return nullptr;
+    }
+    void* list = g::Door_typeList.Address();
+    if (!list) {
+        return nullptr;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* door = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (door && g::Entity_id(door) == id) {
+            return door;
+        }
+    }
+    return nullptr;
+}
+
+inline void* ClosedDoorNear(const g::Vec3& point, float radius)
+{
+    if (!g::Door_typeList.Resolved() || !g::Door_state.Resolved() || !g::DoorClosed.Resolved() ||
+        !g::Entity_origin.Resolved()) {
+        return nullptr;
+    }
+    void* list = g::Door_typeList.Address();
+    if (!list) {
+        return nullptr;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    void* nearest = nullptr;
+    float best = radius * radius;
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* door = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!DoorIsClosed(door)) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(door);
+        const float dx = p.x - point.x;
+        const float dz = p.z - point.z;
+        const float d = dx * dx + dz * dz;
+        if (d <= best) {
+            best = d;
+            nearest = door;
+        }
+    }
+    return nearest;
+}
+
+inline void* DoorForEvent(const g::HearingEvent& ev)
+{
+    if (ev.emitter && IsDoorEntity(ev.emitter) && DoorIsClosed(ev.emitter)) {
+        return ev.emitter;
+    }
+    if (ev.source) {
+        void* byId = DoorById(ev.source);
+        if (DoorIsClosed(byId)) {
+            return byId;
+        }
+    }
+    // Footstep fallback only for a door very close to the sound, never a door across the room.
+    return ClosedDoorNear(ev.position, 1.5f);
+}
+
+inline bool g_humanSurfacesIndexed = false;
+
+// Mods can add human templates without updating [surfaces]. The game's Human list is authoritative; fold any
+// template not already classified into the in-memory surface table so humans work everywhere (not only friendly fire).
+inline void IndexHumanSurfaceNames()
+{
+    if (g_humanSurfacesIndexed || !g_config || !g::Human_typeList.Resolved() || !g::Entity_pTemplate.Resolved()) {
+        return;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    int humans = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human) {
+            continue;
+        }
+        const char* name = g::TemplateName(human);
+        if (!name || !*name) {
+            continue;
+        }
+        ++humans;
+        if (g_config->SurfaceMaterial(name) == cfg::MAT_NONE) {
+            cfg::SurfaceRule rule;
+            rule.name = name;
+            rule.material = cfg::MAT_HUMAN;
+            g_config->surfaces.push_back(rule);
+        }
+    }
+    if (humans > 0) {
+        g_humanSurfacesIndexed = true;
+    }
+}
+
+inline bool IsHumanEntity(void* entity)
+{
+    if (!entity || !g::Human_typeList.Resolved()) {
+        return false;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return false;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        if (node->owner == entity) {
+            return true;
+        }
+        node = reinterpret_cast<GameNode*>(node->next);
+    }
+    return false;
+}
+
+inline bool IsNearMissCombatant(void* human)
+{
+    if (!human || !g::Human_humanType.Resolved()) {
+        return false;
+    }
+    const int type = g::Human_humanType(human);
+    if (type != 0 && type != 1) {
+        return false; // civilians, hostages and rescued people never trigger a whiz
+    }
+    if (g::Human_needsRescue.Resolved() && g::Human_needsRescue(human)) {
+        return false;
+    }
+    if (g::Entity_pTemplate.Resolved() && g::HumanTemplate_isVip.Resolved()) {
+        void* tmpl = g::Entity_pTemplate(human);
+        if (tmpl && dk2ml::At<uint8_t>(tmpl, g::HumanTemplate_isVip.Offset()) != 0) {
+            return false; // enemy HVT, friendly VIP or other isVIP non-combatant
+        }
+    }
+    return true;
+}
+
+inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
+{
+    if (!shot || !shot->primaryRay || !g_config || !g_config->sounds.enabled ||
+        g_config->sounds.nearMiss.empty() || g_config->sounds.nearMissRadius <= 0.0f ||
+        !shot->hasMuzzle || !g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Human_humanType.Resolved() || !g::Entity_health.Resolved()) {
+        return;
+    }
+    float pathLength = trace.params.distance;
+    for (int i = 0; i < count; ++i) {
+        if (g::IsBlocking(trace.out[i])) {
+            pathLength = trace.out[i].distance;
+            break;
+        }
+    }
+    if (!(pathLength > 0.05f)) {
+        return;
+    }
+    g::Vec3 dir = shot->direction;
+    const float dl = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    if (!(dl > 0.0001f)) {
+        return;
+    }
+    dir.x /= dl;
+    dir.y /= dl;
+    dir.z /= dl;
+    const float radius = g_config->sounds.nearMissRadius;
+    const float radius2 = radius * radius;
+    const float horizontalLength = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+    if (!(horizontalLength > 0.0001f)) {
+        return;
+    }
+    const float hx = dir.x / horizontalLength;
+    const float hz = dir.z / horizontalLength;
+    const float horizontalPath = pathLength * horizontalLength;
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    int played = 0;
+    int friendlyCandidates = 0;
+    float nearest = 1.0e9f;
+    while (node && node != head && visited++ < 4096 && played < 8) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || human == shot->owner || !(g::Entity_health(human) > 0.0f)) {
+            continue;
+        }
+        if (!IsNearMissCombatant(human)) {
+            continue;
+        }
+        if (g_config->sounds.nearMissFriendlyOnly && g::Human_humanType(human) != 0) {
+            continue;
+        }
+        bool hit = false;
+        for (int i = 0; i < count; ++i) {
+            if (trace.out[i].entity == human) {
+                hit = true;
+                break;
+            }
+        }
+        for (int i = 0; !hit && i < shot->friendCount; ++i) {
+            if (shot->friends[i].entity == human) {
+                hit = true;
+            }
+        }
+        if (hit) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(human);
+        const float dx = p.x - shot->muzzle.x;
+        const float dz = p.z - shot->muzzle.z;
+        // Entity_origin is the ground position. Use the top-down line distance so bullet height does not consume the
+        // entire radius; a chest-high round passes 1.2 m from a standing character's feet in 3D but not horizontally.
+        const float along = dx * hx + dz * hz;
+        if (along <= 0.05f || along >= horizontalPath) {
+            continue;
+        }
+        ++friendlyCandidates;
+        const float cx = shot->muzzle.x + hx * along - p.x;
+        const float cz = shot->muzzle.z + hz * along - p.z;
+        const float distance2 = cx * cx + cz * cz;
+        if (distance2 < nearest) {
+            nearest = distance2;
+        }
+        if (distance2 > radius2) {
+            continue;
+        }
+        PlaySoundEvent(g_config->sounds.nearMiss, p, 1.0f, g_config->sounds.nearMissRandom);
+        if (g_api) {
+            const char* name = g::TemplateName(human);
+            static std::atomic<long> playedLogs{0};
+            if (playedLogs.fetch_add(1) < 12) {
+                g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m)", name ? name : "?",
+                           std::sqrt(distance2), radius);
+            }
+        }
+        ++played;
+    }
+    if (g_api) {
+        static std::atomic<long> scanLogs{0};
+        if (scanLogs.fetch_add(1) < 12) {
+            g_api->Log("near-miss scan: path=%.2f m friendly candidates=%d nearest=%.2f m radius=%.2f m",
+                       horizontalPath, friendlyCandidates,
+                       nearest < 1.0e8f ? std::sqrt(nearest) : -1.0f, radius);
+        }
+    }
+}
+
+inline void* NearestPlayerTo(const g::Vec3& point)
+{
+    if (!g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Entity_health.Resolved() || !g::Human_humanType.Resolved()) {
+        return nullptr;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return nullptr;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    void* best = nullptr;
+    float bestDist = 3.0f * 3.0f;
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || !(g::Entity_health(human) > 0.0f) || g::Human_humanType(human) != 0) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(human);
+        const float dx = p.x - point.x;
+        const float dz = p.z - point.z;
+        const float d = dx * dx + dz * dz;
+        if (d < bestDist) {
+            bestDist = d;
+            best = human;
+        }
+    }
+    return best;
+}
+
+inline void* DoorSoundShooter(const g::HearingEvent& ev)
+{
+    if (!g::Human_humanType.Resolved()) {
+        return nullptr;
+    }
+    if (ev.emitter) {
+        if (IsHumanEntity(ev.emitter)) {
+            return g::Human_humanType(ev.emitter) == 0 ? ev.emitter : nullptr;
+        }
+    }
+    if (ev.source && g::g_pGameServer.Resolved() && g::GetHumanEntity.Resolved()) {
+        void* server = *g::g_pGameServer;
+        if (server) {
+            void* human = g::GetHumanEntity(server, ev.source);
+            if (human && IsHumanEntity(human)) {
+                return g::Human_humanType(human) == 0 ? human : nullptr;
+            }
+        }
+    }
+    // Door/tool sounds carry a door id rather than a human id: use the nearest trooper at the threshold.
+    return NearestPlayerTo(ev.position);
+}
+
+inline const char* EquippedTemplateName(void* human)
+{
+    if (!human || !g::Human_equipped.Resolved() || !g::Equipment_template.Resolved()) {
+        return nullptr;
+    }
+    void* item = dk2ml::At<void*>(human, g::Human_equipped.Offset());
+    if (!item) {
+        return nullptr;
+    }
+    void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
+    return tmpl ? dk2ml::At<const char*>(tmpl, 40) : nullptr;
+}
+
+inline bool IsExplosiveTool(void* human)
+{
+    const char* name = EquippedTemplateName(human);
+    return name && (strstr(name, "Charge") || strstr(name, "Explosive") || strstr(name, "Breach"));
+}
+
+inline void QueueDoorAmbush(const g::HearingEvent& ev)
+{
+    if (g_wallPenOwnsAi) {
+        return;
+    }
+    if (!g_config || !g_config->aiCoverReaction || g_config->aiDoorChance <= 0 ||
+        !g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() || !g::Entity_health.Resolved() ||
+        !g::Human_humanType.Resolved()) {
+        return;
+    }
+    if (!std::isfinite(ev.position.x) || !std::isfinite(ev.position.z) ||
+        (std::fabs(ev.position.x) < 0.01f && std::fabs(ev.position.z) < 0.01f)) {
+        return;
+    }
+    void* shooter = DoorSoundShooter(ev);
+    if (!shooter) {
+        return;
+    }
+    void* door = DoorForEvent(ev);
+    if (!door) {
+        return;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return;
+    }
+    const g::Vec3 doorPos = g::Entity_origin(door);
+    float eventRadius = 1.5f;
+    const EquipmentSound* sound = EquipmentSoundFor(EquippedTemplateName(shooter));
+    if (sound && sound->placing > 0.0f) {
+        eventRadius = sound->placing; // audibleSoundRadiusForPlacing (ExplosiveCharge)
+    } else if (sound && sound->normal > 0.0f) {
+        eventRadius = sound->normal; // audibleSoundRadius (lockpick, crowbar, ...)
+    } else if (IsExplosiveTool(shooter)) {
+        eventRadius = 1.5f;
+    } else if (std::isfinite(ev.radius) && ev.radius > 0.05f) {
+        eventRadius = ev.radius;
+    }
+    const float doorRadius = std::min(static_cast<float>(g_config->aiDoorRadius), eventRadius + 0.5f);
+    const float soundRadius = eventRadius;
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || !(g::Entity_health(human) > 0.0f) || g::Human_humanType(human) != 1 ||
+            !HasFirearm(human)) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(human);
+        const float ddx = p.x - doorPos.x;
+        const float ddz = p.z - doorPos.z;
+        const float sdx = p.x - ev.position.x;
+        const float sdz = p.z - ev.position.z;
+        if (ddx * ddx + ddz * ddz > doorRadius * doorRadius ||
+            sdx * sdx + sdz * sdz > soundRadius * soundRadius) {
+            continue;
+        }
+        if (RollPercent() >= g_config->aiDoorChance) {
+            continue;
+        }
+        QueueCoverReaction(human, shooter, ev.position, false, true, true);
+        if (g_api && g_doorAmbushes.fetch_add(1) < 8) {
+            const char* name = g::TemplateName(human);
+            g_api->Log("door ambush: %s fires through the door", name ? name : "?");
+        }
+    }
+}
+
+inline int DoorSoundPre(DK2ML_Regs* regs, void*)
+{
+    auto* ev = dk2ml::Arg<g::HearingEvent*>(regs, 0);
+    regs->scratch[0] = 0;
+    if (ev && (ev->emitter || ev->source) && g_config && g_config->aiCoverReaction) {
+        regs->scratch[0] = reinterpret_cast<uintptr_t>(ev);
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline void DoorSoundPost(DK2ML_Regs* regs, void*)
+{
+    if (!regs->scratch[0] || !g_config || !g_config->aiCoverReaction) {
+        return;
+    }
+    const g::HearingEvent ev = *reinterpret_cast<const g::HearingEvent*>(regs->scratch[0]);
+    QueueDoorAmbush(ev);
+}
+
+inline int BrainThinkPre(DK2ML_Regs* regs, void*)
+{
+    if (g_wallPenOwnsAi) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* brain = dk2ml::Arg<void*>(regs, 0);
+    if (brain) {
+        ProcessCoverReactionFor(dk2ml::At<void*>(brain, 8));
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline void BrainThinkPost(DK2ML_Regs* regs, void*)
+{
+    (void)regs;
+}
+
+inline void QueueSuppressionForShot(Shot* shot)
+{
+    if (g_wallPenOwnsAi) {
+        return;
+    }
+    if (!shot || !g_config || shot->suppressionQueued ||
+        (!g_config->aiSuppressOpenAir && shot->crossed <= 0) ||
+        shot->crossed > g_config->aiMaxLayers || !shot->owner || !shot->hasMuzzle ||
+        !g_config->aiCoverReaction || !g::Human_typeList.Resolved() ||
+        !g::Entity_origin.Resolved() || !g::Entity_health.Resolved() || !g::Human_humanType.Resolved() ||
+        g::Human_humanType(shot->owner) != 0) {
+        return;
+    }
+    shot->suppressionQueued = true;
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || human == shot->owner || !(g::Entity_health(human) > 0.0f) ||
+            g::Human_humanType(human) != 1) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(human);
+        const g::Vec3 v{p.x - shot->muzzle.x, p.y - shot->muzzle.y, p.z - shot->muzzle.z};
+        const float t = v.x * shot->direction.x + v.y * shot->direction.y + v.z * shot->direction.z;
+        if (t < 0.0f || t > static_cast<float>(g_config->aiCoverRange)) {
+            continue;
+        }
+        const float px = v.x - shot->direction.x * t;
+        const float py = v.y - shot->direction.y * t;
+        const float pz = v.z - shot->direction.z * t;
+        if (px * px + py * py + pz * pz > 1.5f * 1.5f) {
+            continue;
+        }
+        QueueCoverReaction(human, shot->owner, shot->muzzle, true);
+    }
+}
+
+inline bool SupportLineClear(Trace& trace, void* from, void* to, float distance)
+{
+    if (!from || !to || !g::Raycast.Resolved() || !g::Entity_origin.Resolved()) {
+        return false;
+    }
+    const g::Vec3 a = g::Entity_origin(from);
+    const g::Vec3 b = g::Entity_origin(to);
+    g::Vec3 d{b.x - a.x, b.y - a.y, b.z - a.z};
+    const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (len < 0.1f) {
+        return true;
+    }
+    d.x /= len;
+    d.y /= len;
+    d.z /= len;
+    g::RaycastParams params = trace.params;
+    params.origin = a;
+    params.unitDir = d;
+    params.distance = distance;
+    params.filterUser = reinterpret_cast<void*>(static_cast<intptr_t>(-1));
+    static thread_local g::RaycastResult hits[MAX_HITS];
+    int found = 0;
+    {
+        ++g_probing;
+        found = g::Raycast(trace.world, &params, hits, MAX_HITS);
+        --g_probing;
+    }
+    for (int i = 0; i < found; ++i) {
+        const g::RaycastResult& h = hits[i];
+        if (!h.entity || h.entity == from || h.entity == to || h.distance < 0.05f ||
+            h.distance >= distance - 0.05f) {
+            continue;
+        }
+        if (g::IsBlocking(h)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline void QueueNearbySupport(Shot* shot, Trace& trace)
+{
+    if (!shot || shot->supportQueued || !shot->hitEnemy || shot->crossed <= 0 || !shot->owner ||
+        !shot->hasMuzzle || !g_config || !g_config->aiCoverReaction || g_config->aiSupportChance <= 0 ||
+        !g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() || !g::Entity_health.Resolved() ||
+        !g::Human_humanType.Resolved() || g::Human_humanType(shot->owner) != 0) {
+        return;
+    }
+    shot->supportQueued = true;
+    const g::Vec3 center = g::Entity_origin(shot->hitEnemy);
+    const float radius = static_cast<float>(g_config->aiSupportRadius);
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || human == shot->hitEnemy || human == shot->owner || !(g::Entity_health(human) > 0.0f) ||
+            g::Human_humanType(human) != 1) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(human);
+        const float dx = p.x - center.x;
+        const float dy = p.y - center.y;
+        const float dz = p.z - center.z;
+        if (dx * dx + dy * dy + dz * dz > radius * radius) {
+            continue;
+        }
+        if (!SupportLineClear(trace, shot->hitEnemy, human,
+                              std::sqrt(dx * dx + dy * dy + dz * dz))) {
+            continue;
+        }
+        if (RollPercent() >= g_config->aiSupportChance) {
+            continue;
+        }
+        QueueCoverReaction(human, shot->owner, shot->muzzle, false, true);
+    }
+}
+
+inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary = false);
+inline bool IsEnemyVip(void* entity);
+inline bool IsBreacherShotgunAction(void* human);
+
+inline void Apply(Trace& trace, int* count)
+{
+    Shot* shot = trace.shot;
+    if (!shot || !Enabled() || *count <= 0) {
+        if (*count <= 0) {
+            TraceReport(trace, *count, "shot ray with no hits");
+        }
+        return;
+    }
+    if (g_config->preserveBreacherDoors && IsBreacherShotgunAction(shot->owner)) {
+        if (g_seenBreacherSkip.fetch_add(1) < 8 && g_api) {
+            const char* name = g::TemplateName(shot->owner);
+            g_api->Log("breacher action: FHB bullet penetration skipped for %s", name ? name : "?");
+        }
+        return;
+    }
+    if (!ValidHits(trace.out, *count, trace.capacity, trace.params.distance)) {
+        TraceReport(trace, *count, "hit list failed validation");
+        return;
+    }
+    if (shot->coverEndDistance <= 0.0f) {
+        shot->coverEndDistance = trace.params.distance;
+    }
+
+    // Geometry configured as "pass" (door frames, trim) is dropped from the list, so it neither blocks the shot nor
+    // counts as a surface to penetrate.
+    {
+        int kept = 0;
+        for (int i = 0; i < *count; ++i) {
+            const char* name = g::TemplateName(trace.out[i].entity);
+            if (name && g_config->SurfaceMaterial(name) == cfg::MAT_PASS) {
+                if (g_seenPass.fetch_add(1) < 6) {
+                    g_api->Log("pass-through geometry removed from the shot: %s", name);
+                }
+                continue;
+            }
+            if (kept != i) {
+                trace.out[kept] = trace.out[i];
+            }
+            ++kept;
+        }
+        if (kept != *count) {
+            *count = kept;
+        }
+    }
+    cfg::Settings& settings = *g_config;
+    const int limit = settings.Limit(shot->caliber);
+
+    for (int depth = 0; depth < limit; ++depth) {
+        const int index = FirstBlocking(trace.out, *count);
+        if (index < 0) {
+            TraceReport(trace, *count, "no blocking hit");
+            break;
+        }
+        void* surface = trace.out[index].entity;
+        if (!surface) {
+            break;
+        }
+        const char* name = g::TemplateName(surface);
+        const int material = settings.SurfaceMaterial(name);
+        if (shot->crossed == 1 && shot->coverEndDistance >= trace.params.distance) {
+            shot->coverEndDistance = trace.out[index].distance; // first blocker after the one crossed surface
+        }
+        if (material == cfg::MAT_HUMAN) {
+            TraceReport(trace, *count, "blocking hit is a body");
+            break;
+        }
+        if (material == cfg::MAT_NONE) {
+            // An unregistered solid prop (car, crate, furniture) can still ricochet: resolve the angle here and bounce
+            // instead of simply stopping the shot.
+            const g::Vec3 bn = trace.out[index].normal;
+            const float bnLength = std::sqrt(bn.x * bn.x + bn.y * bn.y + bn.z * bn.z);
+            const g::Vec3 bOrigin = shot->hasMuzzle ? shot->muzzle : trace.params.origin;
+            g::Vec3 bd{trace.out[index].position.x - bOrigin.x, trace.out[index].position.y - bOrigin.y,
+                       trace.out[index].position.z - bOrigin.z};
+            const float bdLength = std::sqrt(bd.x * bd.x + bd.y * bd.y + bd.z * bd.z);
+            if (bnLength > 0.0001f && bdLength > 0.0001f) {
+                const float ux = bn.x / bnLength;
+                const float uy = bn.y / bnLength;
+                const float uz = bn.z / bnLength;
+                const float dx = bd.x / bdLength;
+                const float dy = bd.y / bdLength;
+                const float dz = bd.z / bdLength;
+                float dotProduct = dx * ux + dy * uy + dz * uz;
+                if (dotProduct < 0.0f) {
+                    dotProduct = -dotProduct;
+                }
+                const float bounceAngle = std::acos(dotProduct > 1.0f ? 1.0f : dotProduct) * 57.2957795f;
+                if (g_config->ricochet && bounceAngle > static_cast<float>(g_config->ricochetAngle)) {
+                    const g::Vec3 bPoint = trace.out[index].position;
+                    PushFx(cfg::MAT_METAL, bPoint, bn);
+                    PlaySoundEvent(g_config->sounds.ricochet, bPoint);
+                    if (g_config->ricochetDamage) {
+                        const float dn = dx * ux + dy * uy + dz * uz;
+                        g::Vec3 bounced{dx - 2.0f * dn * ux, dy - 2.0f * dn * uy, dz - 2.0f * dn * uz};
+                        const float bounceLength =
+                            std::sqrt(bounced.x * bounced.x + bounced.y * bounced.y + bounced.z * bounced.z);
+                        if (bounceLength > 0.0001f) {
+                            bounced.x /= bounceLength;
+                            bounced.y /= bounceLength;
+                            bounced.z /= bounceLength;
+                            g::RaycastParams params = trace.params;
+                            params.origin = g::Vec3{bPoint.x + bounced.x * 0.03f, bPoint.y + bounced.y * 0.03f,
+                                                    bPoint.z + bounced.z * 0.03f};
+                            params.unitDir = bounced;
+                            params.distance = 80.0f;
+                            g::RaycastResult bounceHits[MAX_HITS];
+                            int found = 0;
+                            {
+                                ++g_probing;
+                                found = g::Raycast(trace.world, &params, bounceHits, MAX_HITS);
+                                --g_probing;
+                            }
+                            {
+                                Trace bounceTrace{};
+                                bounceTrace.world = trace.world;
+                                bounceTrace.params = params;
+                                bounceTrace.out = bounceHits;
+                                bounceTrace.capacity = MAX_HITS;
+                                bounceTrace.shot = shot;
+                                found = DetectEnemyVipPath(bounceTrace, found, true);
+                            }
+                            for (int b = 0; b < found; ++b) {
+                                if (!bounceHits[b].entity) {
+                                    continue;
+                                }
+                                const char* bounceName = g::TemplateName(bounceHits[b].entity);
+                                if (IsEnemyVip(bounceHits[b].entity)) {
+                                    break;
+                                }
+                                if (settings.SurfaceMaterial(bounceName) == cfg::MAT_HUMAN && g::TakeDamage.Resolved()) {
+                                    unsigned char dmg[104] = {};
+                                    float ricochetAmount = static_cast<float>(g_config->ricochetDamageBase);
+                                    const float bulletDamage = g::AmmoDamageAt(shot->ammo, bounceHits[b].distance);
+                                    if (bulletDamage > 0.0f) {
+                                        ricochetAmount = bulletDamage * g_config->ricochetDamageFraction;
+                                    }
+                                    ricochetAmount *= shot->attenuation;
+                                    dk2ml::At<float>(dmg, g::Damage_damage.Offset()) = ricochetAmount;
+                                    dk2ml::At<int32_t>(dmg, g::Damage_type.Offset()) =
+                                        static_cast<int32_t>(g::DamageBullet.Get());
+                                    dk2ml::At<g::Vec3>(dmg, g::Damage_hitPos.Offset()) = bounceHits[b].position;
+                                    dk2ml::At<g::Vec3>(dmg, g::Damage_fromPos.Offset()) = bPoint;
+                                    dk2ml::At<g::Vec3>(dmg, g::Damage_fromDir.Offset()) = bounced;
+                                    g::TakeDamage(bounceHits[b].entity, dmg);
+                                    break;
+                                }
+                                if (g::IsBlocking(bounceHits[b])) {
+                                    PushFx(cfg::MAT_METAL, bounceHits[b].position, bounceHits[b].normal);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (g_ricochets.fetch_add(1) < 12) {
+                        g_api->Log("ricochet on prop: %s at %.0f deg", name ? name : "?", bounceAngle);
+                    }
+                    break;
+                }
+            }
+            TraceReport(trace, *count, "blocking hit is not a penetrable surface");
+            break;
+        }
+        const int chance = settings.Chance(shot->caliber, material, depth);
+
+        // A hit close to grazing is deflected instead of pierced: the angle between the surface normal and the shot
+        // direction is too large for the bullet to go through. A normal that is missing or not unit length tells us
+        // nothing, so such a hit is never turned into a ricochet.
+        {
+            const g::Vec3 n = trace.out[index].normal;
+            // The direction of the shot: from the muzzle when it was captured, otherwise from the ray origin. Both are
+            // normalised; the ray parameters' own unitDir proved to be a stale value here.
+            const g::Vec3 origin = shot->hasMuzzle ? shot->muzzle : trace.params.origin;
+            g::Vec3 d = g::Vec3{trace.out[index].position.x - origin.x, trace.out[index].position.y - origin.y,
+                                trace.out[index].position.z - origin.z};
+            float dLength = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (dLength < 0.0001f) {
+                d = trace.params.unitDir;
+                dLength = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            }
+            if (dLength > 0.0001f) {
+                d.x /= dLength;
+                d.y /= dLength;
+                d.z /= dLength;
+            }
+            const float normalLength = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+            // Use the normal even when it is not unit length: normalise it instead of dropping the ricochet.
+            const float nx = normalLength > 0.0001f ? n.x / normalLength : 0.0f;
+            const float ny = normalLength > 0.0001f ? n.y / normalLength : 0.0f;
+            const float nz = normalLength > 0.0001f ? n.z / normalLength : 0.0f;
+            const float dot = nx * d.x + ny * d.y + nz * d.z;
+            const float facing = dot < 0.0f ? -dot : dot;
+            const float angle = std::acos(facing > 1.0f ? 1.0f : facing) * 57.2957795f;
+            const bool validNormal = normalLength > 0.0001f;
+            if (g_config->debug && g_ricochets.load() < 20) {
+                g_api->Log("impact angle %.0f deg on %s (ricochet above %d, normal %.2f)", angle, name ? name : "?",
+                           g_config->ricochetAngle, normalLength);
+            }
+            if (g_config->ricochet && validNormal && angle > static_cast<float>(g_config->ricochetAngle)) {
+                // A ricochet kicks up a burst of sparks instead of the single impact puff: three entries spread along
+                // the surface tangent at the hit point, always with the metal effect.
+                const int sparkFx = cfg::MAT_METAL;
+                const g::Vec3 point = trace.out[index].position;
+                g::Vec3 tangent{n.y * d.z - n.z * d.y, n.z * d.x - n.x * d.z, n.x * d.y - n.y * d.x};
+                const float tangentLength =
+                    std::sqrt(tangent.x * tangent.x + tangent.y * tangent.y + tangent.z * tangent.z);
+                PushFx(sparkFx, point, n);
+                PlaySoundEvent(g_config->sounds.ricochet, point);
+                if (tangentLength > 0.0001f) {
+                    tangent.x /= tangentLength;
+                    tangent.y /= tangentLength;
+                    tangent.z /= tangentLength;
+                    PushFx(sparkFx,
+                           g::Vec3{point.x + tangent.x * 0.07f, point.y + tangent.y * 0.07f, point.z + tangent.z * 0.07f},
+                           n);
+                    PushFx(sparkFx,
+                           g::Vec3{point.x - tangent.x * 0.07f, point.y - tangent.y * 0.07f, point.z - tangent.z * 0.07f},
+                           n);
+                }
+                // Real ricochet: continue along the reflected direction as our own ray and deal damage there.
+                if (g_config->ricochetDamage) {
+                    const float dn = d.x * nx + d.y * ny + d.z * nz;
+                    g::Vec3 bounced{d.x - 2.0f * dn * nx, d.y - 2.0f * dn * ny, d.z - 2.0f * dn * nz};
+                    const float bounceLength =
+                        std::sqrt(bounced.x * bounced.x + bounced.y * bounced.y + bounced.z * bounced.z);
+                    if (bounceLength > 0.0001f) {
+                        bounced.x /= bounceLength;
+                        bounced.y /= bounceLength;
+                        bounced.z /= bounceLength;
+                        g::RaycastParams params = trace.params;
+                        params.origin = g::Vec3{point.x + bounced.x * 0.03f, point.y + bounced.y * 0.03f,
+                                                point.z + bounced.z * 0.03f};
+                        params.unitDir = bounced;
+                        params.distance = 80.0f;
+                        g::RaycastResult bounceHits[MAX_HITS];
+                        int found = 0;
+                        {
+                            ++g_probing;
+                            found = g::Raycast(trace.world, &params, bounceHits, MAX_HITS);
+                            --g_probing;
+                        }
+                        {
+                            Trace bounceTrace{};
+                            bounceTrace.world = trace.world;
+                            bounceTrace.params = params;
+                            bounceTrace.out = bounceHits;
+                            bounceTrace.capacity = MAX_HITS;
+                            bounceTrace.shot = shot;
+                            found = DetectEnemyVipPath(bounceTrace, found, true);
+                        }
+                        for (int i = 0; i < found; ++i) {
+                            if (!bounceHits[i].entity) {
+                                continue;
+                            }
+                            const char* bounceName = g::TemplateName(bounceHits[i].entity);
+                            const int bounceMaterial = settings.SurfaceMaterial(bounceName);
+                            const bool bounceVip = IsEnemyVip(bounceHits[i].entity);
+                            if (bounceVip) {
+                                // VIP damage is deferred and inserted into the primary trace for the native processor.
+                                break;
+                            }
+                            if (bounceMaterial == cfg::MAT_HUMAN && g::TakeDamage.Resolved()) {
+                                const float bounceAp =
+                                    g::AmmoApAt(shot->ammo, bounceHits[i].distance) *
+                                    shot->penetrationAttenuation;
+                                if (g_config->shieldBlocks && g_config->armorEnabled) {
+                                    const int shield = ShieldProtection(bounceHits[i].entity);
+                                    if (shield >= 0 && bounceAp <= static_cast<float>(shield)) {
+                                        PushFx(cfg::MAT_HUMAN, bounceHits[i].position, bounced);
+                                        if (g_ricochets.load() < 20 && g_api) {
+                                            g_api->Log("ricochet stopped by shield: %s", bounceName ? bounceName : "?");
+                                        }
+                                        break;
+                                    }
+                                }
+                                const int bounceArmor = BodyArmorProtection(bounceHits[i].entity);
+                                if (bounceArmor >= 0 && bounceAp <= static_cast<float>(bounceArmor)) {
+                                    PushFx(cfg::MAT_HUMAN, bounceHits[i].position, bounced);
+                                    break;
+                                }
+                                unsigned char dmg[104] = {};
+                                float ricochetAmount = static_cast<float>(g_config->ricochetDamageBase);
+                                const float bulletDamage = g::AmmoDamageAt(shot->ammo, bounceHits[i].distance);
+                                if (bulletDamage > 0.0f) {
+                                    ricochetAmount = bulletDamage * g_config->ricochetDamageFraction;
+                                }
+                                ricochetAmount *= shot->attenuation;
+                                dk2ml::At<float>(dmg, g::Damage_damage.Offset()) = ricochetAmount;
+                                dk2ml::At<int32_t>(dmg, g::Damage_type.Offset()) =
+                                    static_cast<int32_t>(g::DamageBullet.Get());
+                                if (g::Damage_ap.Resolved()) {
+                                    dk2ml::At<int32_t>(dmg, g::Damage_ap.Offset()) = static_cast<int32_t>(bounceAp);
+                                }
+                                if (g::Damage_pOwner.Resolved()) {
+                                    dk2ml::At<void*>(dmg, g::Damage_pOwner.Offset()) = shot->owner;
+                                }
+                                dk2ml::At<g::Vec3>(dmg, g::Damage_hitPos.Offset()) = bounceHits[i].position;
+                                dk2ml::At<g::Vec3>(dmg, g::Damage_fromPos.Offset()) = point;
+                                dk2ml::At<g::Vec3>(dmg, g::Damage_fromDir.Offset()) = bounced;
+                                g::TakeDamage(bounceHits[i].entity, dmg);
+                                PushFx(cfg::MAT_HUMAN, bounceHits[i].position, bounced);
+                                break;
+                            }
+                            if (g::IsBlocking(bounceHits[i])) {
+                                PushFx(bounceMaterial, bounceHits[i].position, bounceHits[i].normal);
+                                break;
+                            }
+                        }
+                    }
+                }
+                ++shot->obstacles;
+                if (g_ricochets.fetch_add(1) < 12) {
+                    g_api->Log("ricochet: %s at %.0f deg (limit %d)", name ? name : "?", angle, g_config->ricochetAngle);
+                }
+                TraceReport(trace, *count, "ricochet: too steep an angle");
+                break;
+            }
+        }
+
+        // Enough bullets of this caliber break the surface. Only wood breaks: metal doors, gates and fences stay intact
+        // no matter how many rounds hit them, and walls are not broken either.
+        const int breakShots = settings.BreakShots(shot->caliber);
+        const bool breacherShotgun = IsBreacherShotgunAction(shot->owner);
+        if (breakShots > 0 && material == cfg::MAT_WOOD &&
+            !(g_config->preserveBreacherDoors && breacherShotgun)) {
+            DamageTrack* track = TrackFor(surface);
+            track->shots += 1.0f;
+            if (track->shots >= static_cast<float>(breakShots)) {
+                track->shots = 0.0f;
+                if (g_breaks.fetch_add(1) < 12) {
+                    g_api->Log("surface broken: %s after %d shot(s) (%s) [%s]", name ? name : "?", breakShots,
+                               settings.calibers[shot->caliber].name.c_str(),
+                               settings.breakAction ? "game damage path" : "log only");
+                }
+                BreakSurface(surface, trace.out[index]);
+            }
+        }
+        // Walls: only full-power rifle rounds cut a breach, and only through a thin wall (fences are their own, thicker
+        // material). A small explosive-type hit at the impact point leaves a hole instead of removing the segment.
+        const int wallBreak = settings.WallBreakShots(shot->caliber);
+        if (material == cfg::MAT_WALL && g_config->breakWalls && wallBreak > 0) {
+            DamageTrack* wallTrack = TrackFor(surface);
+            wallTrack->shots += 1.0f;
+            if (wallTrack->shots >= static_cast<float>(wallBreak)) {
+                wallTrack->shots = 0.0f;
+                if (g_breaks.fetch_add(1) < 12) {
+                    g_api->Log("wall breach: %s after %d hit(s) (%s)", name ? name : "?", wallBreak,
+                               settings.calibers[shot->caliber].name.c_str());
+                }
+                BreakSurface(surface, trace.out[index]);
+            }
+        }
+        if (chance <= 0) {
+            // A blocked hit still shows the impact: the round struck the surface and stopped.
+            PushFx(material, trace.out[index].position, trace.out[index].normal);
+            PlayMaterialSound(material, trace.out[index].position);
+            TraceReport(trace, *count, "chance is 0 for this caliber");
+            break;
+        }
+        g_checks.fetch_add(1);
+        if (chance < 100 && RollPercent() >= chance) {
+            Debug("blocked by %s (stage %d, %d%%)", name ? name : "?", depth + 1, chance);
+            // The round stopped on the surface: play the material's impact so a blocked hit is visible.
+            PushFx(material, trace.out[index].position, trace.out[index].normal);
+            PlayMaterialSound(material, trace.out[index].position);
+            TraceReport(trace, *count, "chance roll failed");
+            *count = index + 1; // nothing behind the surface is reachable any more
+            break;
+        }
+
+        const float entryDistance = trace.out[index].distance;
+        const g::Vec3 entryPoint = trace.out[index].position;
+        g::Vec3 entryNormal = trace.out[index].normal;
+        const g::Vec3 direction = trace.params.unitDir;
+        g::Vec3 exit{};
+        if (!PassWall(trace, count, index, &exit)) {
+            Debug("could not trace past %s at %.2f", name ? name : "?", entryDistance);
+            TraceReport(trace, *count, "could not trace past the surface");
+            break;
+        }
+        // Visible effect on both faces of the surface, using the game's own hit particles.
+        if (entryNormal.x * direction.x + entryNormal.y * direction.y + entryNormal.z * direction.z > 0.0f) {
+            entryNormal.x = -entryNormal.x;
+            entryNormal.y = -entryNormal.y;
+            entryNormal.z = -entryNormal.z;
+        }
+        PushFx(material, g::Vec3{entryPoint.x + entryNormal.x * 0.015f, entryPoint.y + entryNormal.y * 0.015f,
+                                 entryPoint.z + entryNormal.z * 0.015f},
+               entryNormal);
+        PushFx(material, g::Vec3{exit.x + direction.x * 0.025f, exit.y + direction.y * 0.025f,
+                                 exit.z + direction.z * 0.025f},
+               direction);
+        PlayMaterialSound(material, entryPoint);
+        ++shot->obstacles;
+        g_passed.fetch_add(1);
+        if (g_seenCross.fetch_add(1) == 0) {
+            g_api->Log("first surface crossed: %s (stage %d) at %.2f m", name ? name : "?", depth + 1, entryDistance);
+        }
+        // Damage falls with every surface crossed: the layer index picks the value from the material's list.
+        const float factor = settings.AttenuationAt(material, shot->crossed);
+        const float penetrationKept = settings.PenetrationAttenuationAt(material, shot->crossed);
+        const float critFactor = (chance >= 100 || chance <= 0) ? 1.0f : static_cast<float>(chance) / 100.0f;
+        shot->critAttenuation *= critFactor;
+        ++shot->crossed;
+        if (factor > 0.0f && factor < 1.0f) {
+            shot->attenuation = factor;
+            if (shot->attenuation < 0.05f) {
+                shot->attenuation = 0.05f;
+            }
+        }
+        if (penetrationKept < shot->penetrationAttenuation) {
+            shot->penetrationAttenuation = penetrationKept;
+        }
+        AddDamageStep(shot, entryDistance, shot->attenuation);
+        MarkBehind(shot, trace.out, *count, entryDistance, shot->attenuation, shot->critAttenuation,
+                   shot->penetrationAttenuation);
+        Debug("crossed %s (stage %d) at %.2f; damage now %.0f%%", name ? name : "?", depth + 1, entryDistance,
+              shot->attenuation * 100.0f);
+    }
+
+    // Human bodies, nearest first: every body gets its own roll and its own damage loss. Mode 1 rolls once per shot
+    // through the game's own flag; mode 2 also marks each hit's blocking state so a game that stops at blocking hits
+    // can be steered, and still sets the flag so a game that only honours the flag behaves as before.
+    if (settings.humanMode != 0) {
+        const int mode = settings.humanMode;
+        const int caliber = shot->caliber;
+        const float bodyLoss = settings.AttenuationAt(cfg::MAT_HUMAN, 0);
+        int bodyHits[8] = {0};
+        int bodyCount = 0;
+
+        for (int i = 0; i < *count && bodyCount < 8; ++i) {
+            g::RaycastResult& hit = trace.out[i];
+            if (!hit.entity) {
+                continue;
+            }
+            const char* name = g::TemplateName(hit.entity);
+            // Only a human has an inventory at the human offsets: check the material first, otherwise reading the
+            // equipped item on a wall or a prop would walk past the end of the object.
+            if (settings.SurfaceMaterial(name) != cfg::MAT_HUMAN) {
+                if (g::IsBlocking(hit)) {
+                    break; // a surface ends the line
+                }
+                continue;
+            }
+            if (!shot->hitEnemy && shot->crossed > 0 && g::Human_humanType.Resolved() &&
+                g::Human_humanType(hit.entity) == 1) {
+                shot->hitEnemy = hit.entity;
+                shot->hitEnemyPos = hit.position;
+            }
+            if (g_config->shieldBlocks && g_config->armorEnabled) {
+                const int shield = ShieldProtection(hit.entity);
+                if (shield > 0) {
+                    const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
+                    if (g_config->armorEnabled && Enabled()) {
+                        const float referenceMax = ArmorReferenceMax(false);
+                        const float roll = static_cast<float>(NextRandom()) / 4294967296.0f;
+                        const ArmorOutcome shieldOutcome =
+                            EvaluateArmor(static_cast<float>(shield), ap, 1.0f, 1.0f, referenceMax, false,
+                                          roll, settings);
+                        if (!shieldOutcome.penetrated) {
+                            // A blocked shot stops at the shield and deals no armour-style blunt damage.
+                            PlayHumanSound(true, hit.position);
+                            if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                                g_api->Log("shield BLOCK: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f",
+                                           name ? name : "?", static_cast<float>(shield), ap, ap - shield,
+                                           shieldOutcome.probability, roll);
+                            }
+                            RecordShieldHit(hit.entity, hit.position, shot->owner, shield);
+                            hit.blocking = true;
+                            *count = i + 1;
+                            break;
+                        }
+                        if (shot->shieldLayerCount < 4) {
+                            Shot::ShieldLayer& layer = shot->shieldLayers[shot->shieldLayerCount++];
+                            layer = Shot::ShieldLayer{};
+                            layer.carrier = hit.entity;
+                            layer.penetrated = true;
+                            layer.reduction = shieldOutcome.reduction;
+                            layer.threshold = static_cast<float>(shield);
+                            layer.pen = ap;
+                            layer.referenceMax = referenceMax;
+                            layer.probability = shieldOutcome.probability;
+                            layer.roll = roll;
+                        }
+                        // The shield is penetrated: continue to body/helmet armour for the second calculation.
+                    } else if (ap <= static_cast<float>(shield)) {
+                        // Remember where the shield was hit: the client damage path checks the line of fire against it.
+                        PlayHumanSound(true, hit.position);
+                        RecordShieldHit(hit.entity, hit.position, shot->owner, shield);
+                        hit.blocking = true; // the shield ends the line for both count- and blocking-based consumers
+                        *count = i + 1; // the shield ends the line: nothing behind it can be hit
+                        break; // the shield stops the bullet (equal protection counts)
+                    }
+                    // The round beats the shield's protection: it goes through and the body roll below decides.
+                }
+            }
+            // Body armour beats the round: it stops at the body instead of passing through it.
+            const int armorLevel = BodyArmorProtection(hit.entity);
+            if (g_config->debug && g_seenBody.load() < 300) {
+                const long n = g_seenBody.fetch_add(1);
+                if (n < 12) {
+                    g_api->Log("human hit: %s armour=%d ap=%.1f shield=%d", name ? name : "?", armorLevel,
+                               g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation,
+                               ShieldProtection(hit.entity));
+                }
+            }
+            if (armorLevel >= 0) {
+                const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
+                if (ap <= static_cast<float>(armorLevel)) {
+                    PlayHumanSound(true, hit.position);
+                    bodyHits[bodyCount++] = i; // keep surface retention on the armour-blocked body
+                    *count = i + 1; // the body ends the line, nothing behind it is reachable
+                    break; // equal protection already stops the round, as in vanilla
+                }
+            }
+            const int chance = settings.HumanChanceAt(caliber, bodyCount);
+            if (chance < 0) {
+                break; // "vanilla": leave the game's own behaviour alone
+            }
+            if (settings.calibers[caliber].armorAp > 0.0f) {
+                const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
+                if (ap < settings.calibers[caliber].armorAp) {
+                    PlayHumanSound(true, hit.position);
+                    if (g_seenBody.fetch_add(1) < 10) {
+                        g_api->Log("body %d: %s at %.2f m stopped by armour (ap %.2f < %.2f)", bodyCount,
+                                   name ? name : "?", hit.distance, ap, settings.calibers[caliber].armorAp);
+                    }
+                    if (mode == 2) {
+                        hit.blocking = true;
+                    }
+                    break;
+                }
+            }
+            PlayHumanSound(false, hit.position);
+            const bool pass = chance >= 100 || (chance > 0 && RollPercent() < chance);
+            if (g_seenBody.fetch_add(1) < 10) {
+                g_api->Log("body %d: %s at %.2f m, chance %d%% -> %s", bodyCount, name ? name : "?", hit.distance,
+                           chance, pass ? "passed" : "stopped");
+            }
+            if (!pass) {
+                if (mode == 2) {
+                    hit.blocking = true; // stop the shot at this body
+                }
+                break;
+            }
+            if (mode == 2) {
+                hit.blocking = false; // let the shot continue past it
+            }
+            bodyHits[bodyCount++] = i;
+        }
+
+        // The nearest body keeps everything that reached it; each body behind it loses another step of damage.
+        float factor = shot->attenuation;
+        const float bodyApLoss = settings.PenetrationAttenuationAt(cfg::MAT_HUMAN, 0);
+        float bodyPenetration = shot->penetrationAttenuation;
+        for (int b = 0; b < bodyCount; ++b) {
+            if (b > 0) {
+                factor *= bodyLoss;
+                if (factor < 0.05f) {
+                    factor = 0.05f;
+                }
+                bodyPenetration *= bodyApLoss;
+            }
+            MarkOne(shot, trace.out[bodyHits[b]], factor, shot->critAttenuation, bodyPenetration);
+            AddDamageStep(shot, trace.out[bodyHits[b]].distance, factor);
+        }
+        g_bodies.fetch_add(bodyCount);
+
+        // Whether the shot carries on past a body: the flag for a game that stops at the first human, the blocking
+        // marks for a game that stops at blocking hits.
+        if (mode == 2 && shot->overpenSaved && shot->ammo) {
+            const int32_t flagAt = g::Ammo_overpenetration.Offset();
+            if (flagAt >= 0) {
+                reinterpret_cast<unsigned char*>(shot->ammo)[flagAt] = bodyCount > 0 ? 1 : 0;
+            }
+        }
+    }
+    if (shot->hitEnemy && !shot->coverQueued) {
+        if (shot->crossed > 0 && shot->crossed <= g_config->aiMaxLayers) {
+            shot->coverQueued = true;
+            QueueCoverReaction(shot->hitEnemy, shot->owner, shot->muzzle, false);
+        }
+    }
+    QueueSuppressionForShot(shot);
+}
+
+// The shooter behind a firearm: Equipment::m_ownerId is the owner's entity id, and GameServer's entity pool maps it
+// back to the Human_Server. Called from the firearm hook, where the weapon is known.
+inline void ResolveShooter(Shot* shot, void* firearm)
+{
+    if (!shot || !firearm || !g::Equipment_ownerId.Resolved() || !g::GetHumanEntity.Resolved() ||
+        !g::g_pGameServer.Resolved() || !g::Entity_groupId.Resolved() || !g::Human_humanType.Resolved()) {
+        return;
+    }
+    void* server = *g::g_pGameServer;
+    if (!server) {
+        return;
+    }
+    const uint32_t id = g::Equipment_ownerId(firearm);
+    void* owner = g::GetHumanEntity(server, id);
+    if (!owner) {
+        if (g_noShooter.fetch_add(1) == 0 && g_api) {
+            g_api->Log("friendly fire: no human owns firearm %p (owner id %u); shooter unknown", firearm, id);
+        }
+        return;
+    }
+    shot->owner = owner;
+    shot->ownerId = id;
+    shot->group = g::Entity_groupId(owner);
+    shot->team = g::Human_humanType(owner);
+    shot->ownerKnown = true;
+}
+
+// The game's bullet filter removes same-team bodies from the ray (FilterOutBulletCollisions is given the shooter's
+// human type). With friendly fire on, trace the same line a second time with that filter told to keep every human, then
+// remember friendly bodies that lie in front of the point where the real shot stopped. Nothing is
+// damaged here: the shot has to finish first, so FirePost settles it.
+inline bool IsIdleHostageActivity(void* human);
+inline bool HasHostageHandTies(void* human);
+inline bool IsCivilianTemplate(const char* name);
+
+inline void ScanFriendlies(Trace& trace, int count)
+{
+    Shot* shot = trace.shot;
+    if (!shot || shot->scanned || !shot->primaryRay) {
+        return;
+    }
+    shot->scanned = true;
+    if (!g_config || !g_config->friendlyFire || !shot->ownerKnown || !g::Entity_groupId.Resolved() ||
+        !g::Raycast.Resolved()) {
+        return;
+    }
+
+    // Nothing behind the first blocking hit of the post-penetration list is reachable by this shot.
+    float limit = trace.params.distance;
+    for (int i = 0; i < count; ++i) {
+        if (g::IsBlocking(trace.out[i])) {
+            limit = trace.out[i].distance;
+            break;
+        }
+    }
+
+    g::RaycastParams params = trace.params;
+    // -1 makes the game's own filter keep every human; ignoreEntity still keeps the shooter out of the result.
+    params.filterUser = reinterpret_cast<void*>(static_cast<intptr_t>(-1));
+    static thread_local g::RaycastResult hits[MAX_HITS];
+    int found = 0;
+    {
+        ++g_probing;
+        found = g::Raycast(trace.world, &params, hits, MAX_HITS);
+        --g_probing;
+    }
+    if (found <= 0) {
+        return;
+    }
+
+    for (int i = 0; i < found && shot->friendCount < MAX_FRIENDLY; ++i) {
+        void* entity = hits[i].entity;
+        if (!entity || entity == shot->owner) {
+            continue;
+        }
+        // Include the friendly body that is itself the first blocking hit; only what lies beyond it is unreachable.
+        if (hits[i].distance > limit + 0.001f) {
+            continue;
+        }
+        const bool sameGroup = g::Entity_groupId(entity) == shot->group;
+        // Player-side GoodGuy units from other squads or other mods may have a different groupId. Treat every
+        // GOODGUY as friendly for a player shot; enemies and other human types still need the same group and team.
+        const bool alliedGoodGuy = shot->team == 0 && g::Human_humanType.Resolved() &&
+                                   g::Human_humanType(entity) == 0;
+        if (!sameGroup && !alliedGoodGuy) {
+            continue;
+        }
+        if (shot->team >= 0 && g::Human_humanType.Resolved() && g::Human_humanType(entity) != shot->team) {
+            continue; // same group id but the other side: never a friendly hit
+        }
+        const char* name = g::TemplateName(entity);
+        if (g_config->SurfaceMaterial(name) != cfg::MAT_HUMAN && !IsHumanEntity(entity)) {
+            continue;
+        }
+        if (g::Entity_health.Resolved() && !(g::Entity_health(entity) > 0.0f)) {
+            continue;
+        }
+        const int targetType = g::Human_humanType(entity);
+        const bool teammate = targetType == 0 && !IsCivilianTemplate(name);
+        if (teammate && g_config->friendlyMinDistance > 0.0f && g::Entity_origin.Resolved() && shot->owner) {
+            const g::Vec3 a = g::Entity_origin(shot->owner);
+            const g::Vec3 b = g::Entity_origin(entity);
+            const float dx = a.x - b.x;
+            const float dy = a.y - b.y;
+            const float dz = a.z - b.z;
+            const float distance = g_config->friendlyMinDistance;
+            if (dx * dx + dy * dy + dz * dz < distance * distance) {
+                continue; // ScanFriendlies must obey the same close-range immunity as BulletFilterPre
+            }
+        }
+        if (targetType != 1 && g::Human_moveFlags.Resolved() &&
+            g::MoveFlagCrouched.Get() > 0 && shot->owner) {
+            const uint32_t crouch = static_cast<uint32_t>(g::MoveFlagCrouched.Get());
+            const bool targetCrouched =
+                IsIdleHostageActivity(entity) || HasHostageHandTies(entity) || (g::Human_moveFlags(entity) & crouch) != 0;
+            const bool shooterCrouched = (g::Human_moveFlags(shot->owner) & crouch) != 0;
+            if (targetCrouched && !shooterCrouched) {
+                continue; // standing shooter does not get the crouching-friendly exemption bypassed
+            }
+        }
+        bool known = false;
+        for (int j = 0; j < shot->friendCount; ++j) {
+            if (shot->friends[j].entity == entity) {
+                known = true;
+                break;
+            }
+        }
+        if (known) {
+            continue;
+        }
+        Shot::Friendly& friendly = shot->friends[shot->friendCount++];
+        friendly.entity = entity;
+        friendly.position = hits[i].position;
+        friendly.distance = hits[i].distance;
+        friendly.factor = FactorAt(shot, hits[i].distance);
+        friendly.health = g::Entity_health.Resolved() ? g::Entity_health(entity) : -1.0f;
+    }
+    if (shot->friendCount > 0 && g_seenFriendly.fetch_add(1) == 0 && g_api) {
+        g_api->Log("friendly fire: %d friendly body(ies) in the line of fire, damage settled after the shot",
+                   shot->friendCount);
+    }
+}
+
+// Settles the friendly hits found by ScanFriendlies through the game's own damage entry. pOwner is the shooter, so
+    // the game keeps its kill credit and statistics; the friendly check above decided that this body is a valid target.
+inline void ApplyFriendlyFire(Shot* shot)
+{
+    if (!shot || shot->friendCount == 0 || !g_config || !g_config->friendlyFire) {
+        return;
+    }
+    if (!g::TakeDamage.Resolved() || !g::Ammo_damage.Resolved()) {
+        return;
+    }
+    for (int i = 0; i < shot->friendCount; ++i) {
+        const Shot::Friendly& friendly = shot->friends[i];
+        if (!friendly.entity) {
+            continue;
+        }
+        if (g::Entity_health.Resolved() && !(g::Entity_health(friendly.entity) > 0.0f)) {
+            continue;
+        }
+        // The body lost health between the trace and the end of the shot: the game (or another round) already hit
+        // it, so this round must not add its damage a second time.
+        if (friendly.health >= 0.0f && g::Entity_health.Resolved() &&
+            g::Entity_health(friendly.entity) < friendly.health - 0.01f) {
+            continue;
+        }
+        const float base = g::AmmoDamageAt(shot->ammo, friendly.distance);
+        float amount = base * friendly.factor;
+        if (!(amount > 0.0f)) {
+            continue;
+        }
+        if (amount < 0.1f) {
+            amount = 0.1f;
+        }
+        unsigned char damage[104] = {};
+        dk2ml::At<float>(damage, g::Damage_damage.Offset()) = amount;
+        dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = static_cast<int32_t>(g::DamageBullet.Get());
+        if (g::Damage_ap.Resolved()) {
+            dk2ml::At<int32_t>(damage, g::Damage_ap.Offset()) =
+                static_cast<int32_t>(g::AmmoApAt(shot->ammo, friendly.distance) * shot->penetrationAttenuation);
+        }
+        if (g::Damage_pOwner.Resolved()) {
+            dk2ml::At<void*>(damage, g::Damage_pOwner.Offset()) = shot->owner;
+        }
+        if (g::Damage_suppressionScale.Resolved()) {
+            dk2ml::At<float>(damage, g::Damage_suppressionScale.Offset()) = 1.0f;
+        }
+        dk2ml::At<g::Vec3>(damage, g::Damage_hitPos.Offset()) = friendly.position;
+        dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset()) =
+            shot->hasMuzzle ? shot->muzzle : friendly.position;
+        dk2ml::At<g::Vec3>(damage, g::Damage_fromDir.Offset()) = shot->direction;
+        // This body is settled with the factor already applied; keep DamagePre from scaling it a second time if the
+        // game's own trace also recorded it behind a surface.
+        for (int j = 0; j < shot->behindCount; ++j) {
+            if (shot->behind[j].entity == friendly.entity) {
+                shot->behind[j] = shot->behind[--shot->behindCount];
+                --j;
+            }
+        }
+        // Resolve the name before the hit: the body may be removed by the damage call itself.
+        const char* name = g::TemplateName(friendly.entity);
+        g::TakeDamage(friendly.entity, damage);
+        if (g_friendlyDamage.fetch_add(1) < 4 && g_api) {
+            g_api->Log("friendly fire: %s hit for %.1f (%.0f%% of %.1f at %.1f m)", name ? name : "?", amount,
+                       friendly.factor * 100.0f, base, friendly.distance);
+        }
+    }
+}
+
+// --- hook callbacks ---
+
+// FilterOutBulletCollisions(entity, flags, team) is the game's own "can this bullet collide with this body" test.
+// `team` is the shooter's human type, and the vanilla table drops same-team bodies. For a living player-side human,
+// answer "keep" before the original runs, so no other filter hook can turn it back off. The game then traces the body
+// and applies entry/exit FX, armour, death and the shot's own attenuation, exactly like any other hit. This is the
+// mechanism the Direct Action mod uses.
+inline int HostageActivityType(void* human)
+{
+    if (!human || !g::Human_brain.Resolved()) {
+        return -1;
+    }
+    void* brain = g::Human_brain(human);
+    if (!brain) {
+        return -1;
+    }
+    // AI::BrainNPC::m_activeActivityType.
+    return dk2ml::At<int32_t>(brain, 84);
+}
+
+inline bool IsReleasedHostageActivity(int activity)
+{
+    // ACT_AICMD_FOLLOW = 16, ACT_AICMD_EVACUATE = 19, ACT_IDLE_RELAXED = 7.
+    return activity == 16 || activity == 19 || activity == 7;
+}
+
+inline bool IsIdleHostageActivity(void* human)
+{
+    if (!human || !g::Human_brain.Resolved()) {
+        return false;
+    }
+    void* brain = g::Human_brain(human);
+    if (!brain) {
+        return false;
+    }
+    // AI::BrainNPC::m_activeActivityType: ACT_IDLE_HOSTAGE = 9.
+    return dk2ml::At<int32_t>(brain, 84) == 9;
+}
+
+inline bool HasHostageHandTies(void* human)
+{
+    if (!human || !g::Human_inventory.Resolved() || !g::Equipment_template.Resolved()) {
+        return false;
+    }
+    const size_t inv = g::Human_inventory.Offset();
+    for (int slot = 0; slot < 27; ++slot) {
+        void* item = dk2ml::At<void*>(human, inv + static_cast<size_t>(slot) * 8);
+        if (!item) {
+            continue;
+        }
+        void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
+        if (!tmpl) {
+            continue;
+        }
+        // Equipment_Template::name is a HashedString at +40; its first field is the raw char*.
+        const char* name = dk2ml::At<const char*>(tmpl, 40);
+        if (name && (strstr(name, "HostageHandTies") != nullptr || strstr(name, "hostagehandties") != nullptr ||
+                     strstr(name, "HandTies") != nullptr)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool IsCivilianTemplate(const char* name)
+{
+    if (!name) {
+        return false;
+    }
+    return strstr(name, "Hostage") != nullptr || strstr(name, "hostage") != nullptr ||
+           strstr(name, "Civilian") != nullptr || strstr(name, "civilian") != nullptr ||
+           strstr(name, "Rescued") != nullptr || strstr(name, "rescued") != nullptr;
+}
+
+inline int BulletFilterPre(DK2ML_Regs* regs, void*)
+{
+    if (!g_config || !g_config->friendlyFire) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* entity = dk2ml::Arg<void*>(regs, 0);
+    const int32_t flags = dk2ml::Arg<int32_t>(regs, 1);
+    const int32_t team = dk2ml::Arg<int32_t>(regs, 2);
+    if (!entity) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (!g::Human_humanType.Resolved() || !g::Entity_health.Resolved()) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    // Resolve the actual shooter; some callers pass the target's side as `team`.
+    bool playerShot = team == 0;
+    if (g_shotDepth > 0) {
+        Shot* shot = &g_shots[g_shotDepth - 1];
+        if (shot->owner) {
+            playerShot = g::Human_humanType(shot->owner) == 0;
+        }
+    }
+    if (!playerShot) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    const char* name = g::TemplateName(entity);
+    // Modded friendly units are not necessarily listed in [surfaces]; the game's Human list is authoritative.
+    if (!name || (g_config->SurfaceMaterial(name) != cfg::MAT_HUMAN && !IsHumanEntity(entity))) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    const int targetType = g::Human_humanType(entity);
+    if (targetType == 1) {
+        return DK2ML_CALL_ORIGINAL; // ordinary enemy path
+    }
+    if (!(g::Entity_health(entity) > 0.0f)) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (targetType != 0 && targetType != 2 && targetType != 3 && targetType != 4) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    const bool civilian = IsCivilianTemplate(name);
+    const bool teammate = targetType == 0 && !civilian;
+    const bool boundHostage = IsIdleHostageActivity(entity) || HasHostageHandTies(entity);
+    if (!teammate && !g_config->friendlyFireCivilians) {
+        return DK2ML_CALL_ORIGINAL; // option: do not hurt hostages/civilians
+    }
+    if (teammate && g_config->friendlyMinDistance > 0.0f && g_shotDepth > 0 && g::Entity_origin.Resolved()) {
+        Shot* shot = &g_shots[g_shotDepth - 1];
+        if (shot->owner && shot->owner != entity) {
+            const g::Vec3 a = g::Entity_origin(shot->owner);
+            const g::Vec3 b = g::Entity_origin(entity);
+            const float dx = a.x - b.x;
+            const float dy = a.y - b.y;
+            const float dz = a.z - b.z;
+            const float limit = g_config->friendlyMinDistance;
+            if (dx * dx + dy * dy + dz * dz < limit * limit) {
+                if (g_filterClose.fetch_add(1) < 4 && g_api) {
+                    g_api->Log("friendly fire: ignored %s within %.2f m", name, limit);
+                }
+                return DK2ML_CALL_ORIGINAL;
+            }
+        }
+    }
+    const bool stanceCandidate = targetType != 1;
+    if (stanceCandidate && g_shotDepth > 0 && g::Human_moveFlags.Resolved() && g::MoveFlagCrouched.Get() > 0) {
+        Shot* shot = &g_shots[g_shotDepth - 1];
+        const uint32_t crouch = static_cast<uint32_t>(g::MoveFlagCrouched.Get());
+        const bool targetCrouched = boundHostage || (g::Human_moveFlags(entity) & crouch) != 0;
+        const bool shooterCrouched =
+            shot->owner && shot->owner != entity && (g::Human_moveFlags(shot->owner) & crouch) != 0;
+        if (targetCrouched && !shooterCrouched) {
+            if (g_filterClose.fetch_add(1) < 4 && g_api) {
+                g_api->Log("friendly fire: ignored crouched %s (standing shooter)", name);
+            }
+            return DK2ML_CALL_ORIGINAL;
+        }
+    }
+    dk2ml::SetResult<int32_t>(regs, (flags & 2) ? 2 : 1);
+    if (g_filterFriendly.fetch_add(1) < 4 && g_api) {
+        g_api->Log("friendly fire: bullet filter keeps %s", name);
+    }
+    return DK2ML_SKIP_ORIGINAL;
+}
+
+
+inline bool IsAiFirearm(void* firearm)
+{
+    if (!firearm || !g::Equipment_ownerId.Resolved() || !g::g_pGameServer.Resolved() ||
+        !g::GetHumanEntity.Resolved() || !g::Human_humanType.Resolved()) {
+        return false;
+    }
+    void* server = *g::g_pGameServer;
+    if (!server) {
+        return false;
+    }
+    const uint32_t ownerId = g::Equipment_ownerId(firearm);
+    if (!ownerId) {
+        return false;
+    }
+    void* owner = g::GetHumanEntity(server, ownerId);
+    if (!owner) {
+        return false;
+    }
+    return g::Human_humanType(owner) == 1; // HUMAN_BADGUY
+}
+
+inline int FirePre(DK2ML_Regs* regs, void*)
+{
+    regs->scratch[0] = 0;
+    IndexHumanSurfaceNames();
+    if (!Enabled() || g_shotDepth >= MAX_SHOTS) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* firearm = dk2ml::Arg<void*>(regs, 0);
+    Shot* shot = &g_shots[g_shotDepth++];
+    *shot = Shot{};
+    shot->active = true;
+    regs->scratch[0] = 1;
+    if (!firearm || !g::Firearm_shootsBullets(firearm)) {
+        if (g_seenFire.fetch_add(1) == 0) {
+            g_api->Log("first Firearm::Fire seen: not a bullet weapon");
+        }
+        return DK2ML_CALL_ORIGINAL;
+    }
+    shot->bullet = true;
+    shot->ai = IsAiFirearm(firearm);
+    if (shot->ai && g_compatWallPen && WallPenLoaded() && g_wallPenSkipped.fetch_add(1) == 0 && g_api) {
+        g_api->Log("WallPen detected: enemy AI surface penetration is left to WallPen");
+    }
+    ResolveShooter(shot, firearm);
+    shot->ammo = g::Firearm_ammo(firearm);
+    const char* ammoName = g::AmmoName(shot->ammo);
+    shot->caliber = g_config->CaliberForAmmo(ammoName);
+    if (g_seenFire.fetch_add(1) == 0) {
+        g_api->Log("first Firearm::Fire seen: ammo=%s -> caliber=%s", ammoName ? ammoName : "<none>",
+                   g_config->calibers.empty() ? "?" : g_config->calibers[shot->caliber].name.c_str());
+    }
+
+    const int chance = g_config->HumanChance(shot->caliber);
+    const int32_t at = g::Ammo_overpenetration.Offset();
+    if (g_config->humanMode != 0 && chance >= 0 && shot->ammo && at >= 0) {
+        unsigned char* flag = reinterpret_cast<unsigned char*>(shot->ammo) + at;
+        shot->overpenOld = *flag;
+        shot->overpenSaved = true;
+        shot->humanRoll = (chance >= 100 || (chance > 0 && RollPercent() < chance)) ? 1 : 0;
+        *flag = shot->humanRoll ? 1 : 0;
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline void FirePost(DK2ML_Regs* regs, void*)
+{
+    if (!regs->scratch[0] || g_shotDepth <= 0) {
+        return;
+    }
+    Shot* shot = &g_shots[g_shotDepth - 1];
+    ApplyFriendlyFire(shot);
+    if (shot->overpenSaved && shot->ammo) {
+        const int32_t at = g::Ammo_overpenetration.Offset();
+        if (at >= 0) {
+            reinterpret_cast<unsigned char*>(shot->ammo)[at] = shot->overpenOld;
+        }
+    }
+    --g_shotDepth;
+}
+
+inline int RayPre(DK2ML_Regs* regs, void*)
+{
+    regs->scratch[0] = 0;
+    if (!Enabled() || g_probing || g_shotDepth <= 0 || g_traceDepth >= MAX_SHOTS) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    Shot* shot = &g_shots[g_shotDepth - 1];
+    if (!shot->active || !shot->bullet) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* world = dk2ml::Arg<void*>(regs, 0);
+    const g::RaycastParams* params = reinterpret_cast<const g::RaycastParams*>(dk2ml::Arg<void*>(regs, 1));
+    g::RaycastResult* out = reinterpret_cast<g::RaycastResult*>(dk2ml::Arg<void*>(regs, 2));
+    const uint32_t capacity = dk2ml::Arg<uint32_t>(regs, 3);
+    if (!world || !params || !out || capacity == 0) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (params->filter != g::BulletFilter.Address()) {
+        // The interesting case is a shot that runs, but whose query is not the one this plugin knows: log a few, so a
+        // first in-game test says whether the filter is the one resolved here.
+        if (g_config->debug && g_filterLog.fetch_add(1) < 4) {
+            Debug("bullet query with filter %p, expected %p", params->filter, g::BulletFilter.Address());
+        }
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (!std::isfinite(params->distance) || params->distance <= 0.0f) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    const float length = params->unitDir.x * params->unitDir.x + params->unitDir.y * params->unitDir.y +
+                         params->unitDir.z * params->unitDir.z;
+    if (!(length > 0.98f && length < 1.02f)) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+
+    if (shot->hasMuzzle) {
+        if (params->ignoreEntity != shot->ignore || !(fabsf(shot->muzzle.x - params->origin.x) < 0.0001f) ||
+            !(fabsf(shot->muzzle.y - params->origin.y) < 0.0001f) ||
+            !(fabsf(shot->muzzle.z - params->origin.z) < 0.0001f)) {
+            return DK2ML_CALL_ORIGINAL; // another shot's query, or a later one: leave it alone
+        }
+    } else {
+        shot->hasMuzzle = true;
+        shot->muzzle = params->origin;
+        shot->direction = params->unitDir;
+        shot->ignore = params->ignoreEntity;
+        shot->primaryRay = true;
+    }
+
+    const long rays = g_rayCount.fetch_add(1) + 1;
+    if (g_seenRay.fetch_add(1) == 0) {
+        g_api->Log("first bullet query taken (the filter matched)");
+    }
+    if (rays % 5000 == 0) {
+        g_api->Log("%ld bullet queries handled, %ld surface(s) crossed", rays, g_passed.load());
+    }
+
+    Trace* trace = &g_traces[g_traceDepth++];
+    trace->world = world;
+    trace->params = *params;
+    trace->out = out;
+    trace->capacity = capacity > MAX_HITS ? MAX_HITS : static_cast<int>(capacity);
+    trace->shot = shot;
+    regs->scratch[0] = reinterpret_cast<uintptr_t>(trace);
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline bool IsEnemyVip(void* entity)
+{
+    if (!entity || !g::Human_humanType.Resolved() || !g::Entity_pTemplate.Resolved() ||
+        !g::HumanTemplate_isVip.Resolved()) {
+        return false;
+    }
+    if (g::Human_humanType(entity) != 1) {
+        return false; // 1 = BadGuy; 0 is player/GoodGuy
+    }
+    void* tmpl = g::Entity_pTemplate(entity);
+    return tmpl && dk2ml::At<uint8_t>(tmpl, g::HumanTemplate_isVip.Offset()) != 0;
+}
+
+inline float SegmentSegmentDistance(const g::Vec3& p1, const g::Vec3& q1, const g::Vec3& p2, const g::Vec3& q2,
+                                    float* sOut, float* tOut)
+{
+    const g::Vec3 d1{q1.x - p1.x, q1.y - p1.y, q1.z - p1.z};
+    const g::Vec3 d2{q2.x - p2.x, q2.y - p2.y, q2.z - p2.z};
+    const g::Vec3 r{p1.x - p2.x, p1.y - p2.y, p1.z - p2.z};
+    const float a = d1.x * d1.x + d1.y * d1.y + d1.z * d1.z;
+    const float e = d2.x * d2.x + d2.y * d2.y + d2.z * d2.z;
+    const float f = d2.x * r.x + d2.y * r.y + d2.z * r.z;
+    float s = 0.0f;
+    float t = 0.0f;
+    if (a <= 1e-6f && e <= 1e-6f) {
+        s = 0.0f;
+        t = 0.0f;
+    } else if (a <= 1e-6f) {
+        s = 0.0f;
+        t = f / e;
+        t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    } else {
+        const float c = d1.x * r.x + d1.y * r.y + d1.z * r.z;
+        if (e <= 1e-6f) {
+            t = 0.0f;
+            s = -c / a;
+            s = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
+        } else {
+            const float b = d1.x * d2.x + d1.y * d2.y + d1.z * d2.z;
+            const float den = a * e - b * b;
+            s = den != 0.0f ? (b * f - c * e) / den : 0.0f;
+            s = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
+            t = (b * s + f) / e;
+            if (t < 0.0f) {
+                t = 0.0f;
+                s = -c / a;
+                s = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
+            } else if (t > 1.0f) {
+                t = 1.0f;
+                s = (b - c) / a;
+                s = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
+            }
+        }
+    }
+    if (sOut) {
+        *sOut = s;
+    }
+    if (tOut) {
+        *tOut = t;
+    }
+    const g::Vec3 c1{p1.x + d1.x * s, p1.y + d1.y * s, p1.z + d1.z * s};
+    const g::Vec3 c2{p2.x + d2.x * t, p2.y + d2.y * t, p2.z + d2.z * t};
+    const float dx = c1.x - c2.x;
+    const float dy = c1.y - c2.y;
+    const float dz = c1.z - c2.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+inline bool IsGamePaused();
+inline unsigned long long GameNow();
+
+inline bool IsBreacherShotgunAction(void* human)
+{
+    if (!human) {
+        return false;
+    }
+    const unsigned long long now = GameNow();
+    for (int i = 0; i < 8; ++i) {
+        if (g_breacherHumans[i] == human) {
+            if (IsGamePaused()) {
+                g_breacherUntil[i] = now + 2000;
+                return true;
+            }
+            if (g_breacherUntil[i] > now) {
+                return true;
+            }
+            g_breacherHumans[i] = nullptr;
+            g_breacherUntil[i] = 0;
+        }
+    }
+    return false;
+}
+
+inline void MarkBreacherHuman(void* human)
+{
+    if (!human) {
+        return;
+    }
+    const unsigned long long until = GameNow() + 2000;
+    for (int i = 0; i < 8; ++i) {
+        if (g_breacherHumans[i] == human) {
+            g_breacherUntil[i] = until;
+            return;
+        }
+        if (!g_breacherHumans[i]) {
+            g_breacherHumans[i] = human;
+            g_breacherUntil[i] = until;
+            return;
+        }
+    }
+}
+
+inline int ActionBreacherPre(DK2ML_Regs* regs, void*)
+{
+    if (!g::ActionWP_GetOwner.Resolved()) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* action = dk2ml::Arg<void*>(regs, 0);
+    void* human = g::ActionWP_GetOwner(action);
+    MarkBreacherHuman(human);
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline int ActionBreacherEndPre(DK2ML_Regs* regs, void*)
+{
+    if (!g::ActionWP_GetOwner.Resolved()) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* action = dk2ml::Arg<void*>(regs, 0);
+    void* human = g::ActionWP_GetOwner(action);
+    for (int i = 0; i < 8; ++i) {
+        if (g_breacherHumans[i] == human) {
+            g_breacherHumans[i] = nullptr;
+            g_breacherUntil[i] = 0;
+        }
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline unsigned long long g_runningMs = 0;
+inline unsigned long long g_lastFrameReal = 0;
+inline bool g_lastFramePaused = true;
+
+inline bool IsGamePaused()
+{
+    if (!g::GameServer_IsGamePaused.Resolved() || !g::g_pGameServer.Resolved()) {
+        return false;
+    }
+    void* server = *g::g_pGameServer;
+    return server && g::GameServer_IsGamePaused(server);
+}
+
+inline void OnGameFrame()
+{
+    const unsigned long long now = GetTickCount64();
+    const bool paused = IsGamePaused();
+    if (g_lastFrameReal && !paused && !g_lastFramePaused) {
+        const unsigned long long delta = now - g_lastFrameReal;
+        if (delta < 200) {
+            g_runningMs += delta;
+        }
+    }
+    g_lastFrameReal = now;
+    g_lastFramePaused = paused;
+}
+
+inline unsigned long long GameNow()
+{
+    return g_runningMs;
+}
+
+inline bool IsCrouchedOrSurrendered(void* entity)
+{
+    if (!entity) {
+        return false;
+    }
+    // Surrender alone does not mean crouched: the HVT can put hands up while standing.
+    if (g::Human_moveFlags.Resolved() && g::MoveFlagCrouched.Resolved()) {
+        const uint32_t crouch = static_cast<uint32_t>(g::MoveFlagCrouched.Get());
+        if ((g::Human_moveFlags(entity) & crouch) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary)
+{
+    Shot* shot = trace.shot;
+    if (!shot || !shot->bullet || !shot->owner || !shot->hasMuzzle || !shot->ammo) {
+        return count;
+    }
+    if (!g_config || !g_config->friendlyFire || !g_config->friendlyFireHvt) {
+        return count;
+    }
+    if (g_config->preserveBreacherDoors && IsBreacherShotgunAction(shot->owner)) {
+        return count;
+    }
+    if (!g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() || !g::Entity_health.Resolved() ||
+        !g::Human_humanType.Resolved()) {
+        return count;
+    }
+    if (g::Human_humanType(shot->owner) != 0) {
+        return count;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return count;
+    }
+    const float range = trace.params.distance > 0.1f ? trace.params.distance : 100.0f;
+    const g::Vec3 rayOrigin = deferToPrimary ? trace.params.origin : shot->muzzle;
+    const g::Vec3 rayDir = deferToPrimary ? trace.params.unitDir : shot->direction;
+    const g::Vec3 end{rayOrigin.x + rayDir.x * range, rayOrigin.y + rayDir.y * range,
+                      rayOrigin.z + rayDir.z * range};
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || human == shot->owner || !IsEnemyVip(human) ||
+            (g::Entity_health.Resolved() && !(g::Entity_health(human) > 0.0f))) {
+            continue;
+        }
+        const g::Vec3 origin = g::Entity_origin(human);
+        const bool crouched = IsCrouchedOrSurrendered(human);
+        const float topY = origin.y + (crouched ? 1.15f : 1.75f);
+        const g::Vec3 bottom{origin.x, origin.y + 0.05f, origin.z};
+        const g::Vec3 top{origin.x, topY, origin.z};
+        float s = 0.0f;
+        float t = 0.0f;
+        const float distance = SegmentSegmentDistance(rayOrigin, end, bottom, top, &s, &t);
+        if (distance > 0.35f || s < 0.0f || s > 1.0f) {
+            continue;
+        }
+        bool inTrace = false;
+        bool blocked = false;
+        for (int i = 0; i < count; ++i) {
+            if (trace.out[i].entity == human) {
+                inTrace = true;
+                break;
+            }
+            if (g::IsBlocking(trace.out[i]) && trace.out[i].distance < s * range - 0.01f) {
+                blocked = true;
+                break;
+            }
+        }
+        if (crouched && !IsCrouchedOrSurrendered(shot->owner)) {
+            if (g_api && g_seenVipPath.fetch_add(1) < 24) {
+                const char* name = g::TemplateName(human);
+                g_api->Log("VIP path: %s crouched/surrendered; standing shooter skipped", name ? name : "?");
+            }
+            continue;
+        }
+        if (blocked) {
+            continue;
+        }
+        if (inTrace && !deferToPrimary) {
+            continue;
+        }
+        const float entry = s * range;
+        const g::Vec3 hitPosition{rayOrigin.x + rayDir.x * entry, rayOrigin.y + rayDir.y * entry,
+                                  rayOrigin.z + rayDir.z * entry};
+        if (deferToPrimary) {
+            if (shot->pendingVipCount < 4) {
+                Shot::PendingVip& pending = shot->pendingVips[shot->pendingVipCount++];
+                pending.entity = human;
+                pending.position = hitPosition;
+                const float px = hitPosition.x - shot->muzzle.x;
+                const float py = hitPosition.y - shot->muzzle.y;
+                const float pz = hitPosition.z - shot->muzzle.z;
+                pending.distance = std::sqrt(px * px + py * py + pz * pz);
+            }
+            if (g_api && g_seenVipBounce.fetch_add(1) < 24) {
+                const char* name = g::TemplateName(human);
+                g_api->Log("ricochet VIP path: %s entry %.2f m, distance %.2f m, crouched=%d; deferred to primary trace",
+                           name ? name : "?", entry, distance, crouched ? 1 : 0);
+            }
+            continue;
+        }
+        if (count >= trace.capacity) {
+            continue;
+        }
+        g::RaycastResult hit{};
+        hit.distance = entry;
+        hit.entity = human;
+        hit.position = hitPosition;
+        const float len = std::sqrt(rayDir.x * rayDir.x + rayDir.y * rayDir.y + rayDir.z * rayDir.z);
+        if (len > 0.0001f) {
+            hit.normal = g::Vec3{-rayDir.x / len, -rayDir.y / len, -rayDir.z / len};
+        }
+        hit.blocking = true;
+        int at = count;
+        while (at > 0 && trace.out[at - 1].distance > entry) {
+            trace.out[at] = trace.out[at - 1];
+            --at;
+        }
+        trace.out[at] = hit;
+        ++count;
+        if (g_api && g_seenVipPath.fetch_add(1) < 24) {
+            const char* name = g::TemplateName(human);
+            g_api->Log("VIP path: %s entry %.2f m (ray %.2f), distance %.2f m, crouched=%d; synthetic hit inserted",
+                       name ? name : "?", entry, range, distance, crouched ? 1 : 0);
+        }
+        return count;
+    }
+    return count;
+}
+
+inline int InsertPendingVipHits(Trace& trace, int count)
+{
+    Shot* shot = trace.shot;
+    if (!shot || shot->pendingVipCount <= 0) {
+        return count;
+    }
+    for (int p = 0; p < shot->pendingVipCount; ++p) {
+        const Shot::PendingVip& pending = shot->pendingVips[p];
+        if (!pending.entity || count >= trace.capacity) {
+            continue;
+        }
+        bool present = false;
+        for (int i = 0; i < count; ++i) {
+            if (trace.out[i].entity == pending.entity) {
+                present = true;
+                break;
+            }
+        }
+        if (present) {
+            continue;
+        }
+        g::RaycastResult hit{};
+        hit.distance = pending.distance;
+        hit.entity = pending.entity;
+        hit.position = pending.position;
+        hit.blocking = true;
+        int at = count;
+        while (at > 0 && trace.out[at - 1].distance > hit.distance) {
+            trace.out[at] = trace.out[at - 1];
+            --at;
+        }
+        trace.out[at] = hit;
+        ++count;
+        if (g_api && g_seenVipBounce.fetch_add(1) < 48) {
+            const char* name = g::TemplateName(pending.entity);
+            g_api->Log("ricochet VIP synthetic hit inserted: %s at %.2f m", name ? name : "?", hit.distance);
+        }
+    }
+    shot->pendingVipCount = 0;
+    return count;
+}
+
+inline void RayPost(DK2ML_Regs* regs, void*)
+{
+    Trace* trace = reinterpret_cast<Trace*>(static_cast<uintptr_t>(regs->scratch[0]));
+    if (!trace) {
+        return;
+    }
+    int count = static_cast<int>(static_cast<uint32_t>(regs->rax));
+    if (count >= 0 && count <= trace->capacity) {
+        if (g_config->debug && g_rayLog.fetch_add(1) < 4) {
+            const char* name = count > 0 ? g::TemplateName(trace->out[0].entity) : nullptr;
+            const char* surface = count > 0 ? g::TemplateName(trace->out[count - 1].entity) : nullptr;
+            Debug("bullet ray: %d hit(s) of %d; nearest %s (blocking %d); farthest %s", count, trace->capacity,
+                  name ? name : "<none>", count > 0 ? static_cast<int>(g::IsBlocking(trace->out[0])) : 0,
+                  surface ? surface : "<none>");
+        }
+        const int before = count;
+        Apply(*trace, &count);
+        ScanFriendlies(*trace, count);
+        PlayNearMisses(trace->shot, *trace, count);
+        count = DetectEnemyVipPath(*trace, count);
+        count = InsertPendingVipHits(*trace, count);
+        if (count != before) {
+            dk2ml::SetResult<int32_t>(regs, count);
+        }
+    }
+    --g_traceDepth;
+}
+
+inline bool ShieldZeroDamage(void* target, void* damage)
+{
+    if (!g_config || !g_config->armorEnabled || !g_config->shieldBlocks || !target || !damage) {
+        return false;
+    }
+    const unsigned long long now = GameNow();
+    const unsigned seq = g_shieldHitSeq.load();
+    const g::Vec3 from = dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset());
+    const g::Vec3 to = dk2ml::At<g::Vec3>(damage, g::Damage_hitPos.Offset());
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
+    const float dz = to.z - from.z;
+    const float len2 = dx * dx + dy * dy + dz * dz;
+    for (unsigned n = 1; n <= 8; ++n) {
+        const ShieldHit& hit = g_shieldHits[(seq + 8 - n) % 8];
+        if (!hit.at || now - hit.at > 500) {
+            continue;
+        }
+        if (target == hit.carrier) {
+            Shot::ShieldLayer* layer = ShieldLayerFor(Current(), target);
+            if (layer && !layer->penetrated) {
+                return false; // new shield-blunt path: let DamagePre route the blunt amount below
+            }
+        }
+        // The line of fire must pass through this shield hit point, otherwise the damage is unrelated to that bullet.
+        float t = 0.0f;
+        if (len2 > 0.0001f) {
+            t = ((hit.point.x - from.x) * dx + (hit.point.y - from.y) * dy + (hit.point.z - from.z) * dz) / len2;
+            if (t < 0.0f) {
+                t = 0.0f;
+            } else if (t > 1.0f) {
+                t = 1.0f;
+            }
+        }
+        const float px = from.x + dx * t - hit.point.x;
+        const float py = from.y + dy * t - hit.point.y;
+        const float pz = from.z + dz * t - hit.point.z;
+        if (px * px + py * py + pz * pz > 1.2f * 1.2f) {
+            continue;
+        }
+        dk2ml::At<float>(damage, g::Damage_damage.Offset()) = 0.0f;
+        dk2ml::At<float>(damage, g::Damage_critChance.Offset()) = 0.0f;
+        if (g_api) {
+            const char* name = g::TemplateName(target);
+            g_api->Log("shield stopped the round: damage zeroed for %s", name ? name : "?");
+        }
+        return true;
+    }
+    return false;
+}
+
+struct PendingArmor {
+    bool active = false;
+    void* target = nullptr;
+    float rawDamage = 0.0f;
+    float retainedDamage = 0.0f;
+    float beforeHealth = 0.0f;
+    float fallbackAp = 0.0f;
+    void* ammo = nullptr;
+    int caliber = -1;
+    float distance = 0.0f;
+    g::Vec3 direction{};
+    bool skipLimbFallback = false;
+    bool armorPieceSeen = false;
+    bool shieldBlunt = false;
+    float shieldBluntDamage = 0.0f;
+    float penetrationAttenuation = 1.0f;
+};
+inline PendingArmor g_pendingArmor;
+
+inline void RememberArmorContext(void* target, void* damage, Shot* shot, float rawDamage, float retainedDamage)
+{
+    g_pendingArmor = PendingArmor{};
+    if (!g_config || !target || !damage ||
+        g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get())) {
+        return;
+    }
+    if (!g_config->armorEnabled && !IsEnemyVip(target)) {
+        return;
+    }
+    PendingArmor& p = g_pendingArmor;
+    p.active = true;
+    p.target = target;
+    p.rawDamage = rawDamage;
+    p.retainedDamage = retainedDamage;
+    if (g::Entity_health.Resolved()) {
+        p.beforeHealth = g::Entity_health(target);
+    }
+    p.fallbackAp = g::Damage_ap.Resolved() ? static_cast<float>(g::Damage_ap(damage)) : 0.0f;
+    if (shot) {
+        p.ammo = shot->ammo;
+        p.caliber = shot->caliber;
+        p.direction = shot->direction;
+        p.penetrationAttenuation = shot->penetrationAttenuation;
+        for (int i = 0; i < shot->behindCount; ++i) {
+            if (shot->behind[i].entity == target) {
+                p.penetrationAttenuation = shot->behind[i].apFactor;
+                break;
+            }
+        }
+    }
+    const g::Vec3 hit = g::Damage_hitPos(damage);
+    const g::Vec3 from = g::Damage_fromPos(damage);
+    if (shot && shot->hasMuzzle) {
+        const float dx = hit.x - shot->muzzle.x;
+        const float dy = hit.y - shot->muzzle.y;
+        const float dz = hit.z - shot->muzzle.z;
+        p.distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    } else {
+        const float dx = hit.x - from.x;
+        const float dy = hit.y - from.y;
+        const float dz = hit.z - from.z;
+        p.distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+}
+
+inline void RecordEffectiveAp(void* target, int ap);
+
+// Reflect the FHB-effective AP into the native Damage field so human-readable game logs match the armor roll.
+inline void WriteEffectiveAp(void* target, void* damage)
+{
+    if (!g_config || !g_config->armorEnabled || !g::Damage_ap.Resolved() || !g_pendingArmor.active ||
+        g_pendingArmor.target != target || !damage || !g_pendingArmor.ammo) {
+        return;
+    }
+    if (!g::Damage_type.Resolved() ||
+        g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get())) {
+        return;
+    }
+    const float ap = g::AmmoApAt(g_pendingArmor.ammo, g_pendingArmor.distance) *
+                     g_pendingArmor.penetrationAttenuation;
+    const int32_t value = static_cast<int32_t>(ap + 0.5f);
+    g::Damage_ap(damage) = value;
+    RecordEffectiveAp(target, value);
+}
+
+struct ArmorHealthProbe {
+    bool active = false;
+    void* target = nullptr;
+    float before = 0.0f;
+    float applied = 0.0f;
+    bool penetrated = false;
+    bool limb = false;
+    bool vip = false;
+    bool shield = false;
+};
+inline ArmorHealthProbe g_armorHealthProbe;
+
+// The server has already applied the blunt damage. The client call for the same target is visual only in the
+// stock bullet path; zeroing its copy suppresses the original hit/blood particles without removing server damage.
+struct ArmorBluntClientSuppression {
+    bool active = false;
+    void* target = nullptr;
+    uint32_t entityId = 0;
+    unsigned long long at = 0;
+};
+inline ArmorBluntClientSuppression g_armorBluntClient;
+
+struct ArmorClientResult {
+    bool active = false;
+    bool penetrated = false;
+    uint32_t entityId = 0;
+    void* target = nullptr;
+    float damage = 0.0f;
+    unsigned long long at = 0;
+    bool consumed = false;
+    bool limb = false;
+    bool vip = false;
+    bool shield = false;
+};
+inline ArmorClientResult g_armorClientResults[16];
+inline unsigned g_armorClientNext = 0;
+
+struct EffectiveApRecord {
+    uint32_t entityId = 0;
+    int ap = 0;
+    unsigned long long at = 0;
+};
+inline EffectiveApRecord g_effectiveApRecords[16];
+inline unsigned g_effectiveApNext = 0;
+
+inline void RecordEffectiveAp(void* target, int ap)
+{
+    EffectiveApRecord& record = g_effectiveApRecords[g_effectiveApNext++ % 16];
+    record = EffectiveApRecord{};
+    record.entityId = g::Entity_id.Resolved() ? g::Entity_id(target) : 0;
+    record.ap = ap;
+    record.at = GameNow();
+}
+
+inline bool ApplyRecordedEffectiveAp(void* target, void* damage)
+{
+    if (!g::Entity_id.Resolved() || !g::Damage_ap.Resolved() || !target || !damage) {
+        return false;
+    }
+    const uint32_t id = g::Entity_id(target);
+    const unsigned long long now = GameNow();
+    for (int i = 1; i <= 16; ++i) {
+        const EffectiveApRecord& record =
+            g_effectiveApRecords[(g_effectiveApNext + 16 - static_cast<unsigned>(i)) % 16];
+        if (record.entityId == id && record.at != 0 && now - record.at <= 1000) {
+            g::Damage_ap(damage) = record.ap;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline void RecordArmorClientResult(void* target, bool penetrated, float damage, bool limb = false,
+                                     bool vip = false, bool shield = false)
+{
+    ArmorClientResult& r = g_armorClientResults[g_armorClientNext++ % 16];
+    r = ArmorClientResult{};
+    r.active = true;
+    r.penetrated = penetrated;
+    r.entityId = g::Entity_id.Resolved() ? g::Entity_id(target) : 0;
+    r.target = target;
+    r.damage = damage;
+    r.at = GameNow();
+    r.limb = limb;
+    r.vip = vip;
+    r.shield = shield;
+}
+
+inline ArmorClientResult* FindArmorClientResult(void* target)
+{
+    const uint32_t id = g::Entity_id.Resolved() ? g::Entity_id(target) : 0;
+    const unsigned long long now = GameNow();
+    for (int i = 1; i <= 16; ++i) {
+        ArmorClientResult& r = g_armorClientResults[(g_armorClientNext + 16 - static_cast<unsigned>(i)) % 16];
+        if (!r.active || r.consumed || now - r.at > 1000) {
+            continue;
+        }
+        if ((id != 0 && r.entityId == id) || (id == 0 && r.target == target)) {
+            return &r;
+        }
+    }
+    return nullptr;
+}
+
+inline void ApplyArmorToDamage(void* target, void* damage)
+{
+    if (!g_config || !g_config->armorEnabled || !g_pendingArmor.active ||
+        g_pendingArmor.target != target || !damage || !g::Damage_type.Resolved() ||
+        g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get())) {
+        return;
+    }
+    if (!g::Damage_flagArmorHit.Resolved() || !g::Damage_flagCritHit.Resolved()) {
+        return;
+    }
+    const bool armorFlag = g::Damage_flagArmorHit(damage) != 0;
+    if (g_config->armorUseDk2Coverage && !armorFlag) {
+        return;
+    }
+    // Armor::TakeDamage also sets flag_armorHit when the coverage roll misses or when the native AP beats
+    // the protection. Only a native block leaves the damage value at zero; leave every other case untouched.
+    const float nativeDamage = g::Damage_damage(damage);
+    if (nativeDamage > 0.0f) {
+        if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+            const char* name = g::TemplateName(target);
+            g_api->Log("armor skip %s: armorHit flag but native damage %.2f (coverage miss or native AP penetration)",
+                       name ? name : "?", nativeDamage);
+        }
+        return;
+    }
+    const bool crit = g::Damage_flagCritHit(damage) != 0;
+    ArmorArc helmetArc;
+    bool helmet = false;
+    if (crit) {
+        helmetArc = SelectHelmetArc(target);
+        if (helmetArc.valid) {
+            if (!g_config->armorHelmetEnabled) {
+                return; // let the game's native helmet block stand
+            }
+            helmet = true;
+        }
+    }
+    const ArmorArc arc = helmet ? helmetArc
+                                : SelectTorsoArc(target, g_pendingArmor.direction,
+                                                 g_config->armorUseProtectionArc);
+    if (!arc.valid) {
+        return; // no authored <Params>/<ProtectionArc>, coverage 0, or protection 0: leave the game alone
+    }
+    const float baseDamage = g_config->armorUsesSurfaceRetention ? g_pendingArmor.retainedDamage
+                                                                 : g_pendingArmor.rawDamage;
+    const float bluntBase = g_config->bluntUsesSurfaceRetention ? g_pendingArmor.retainedDamage
+                                                                 : g_pendingArmor.rawDamage;
+    if (!(baseDamage > 0.0f)) {
+        return;
+    }
+    float pen = 0.0f;
+    bool havePen = false;
+    if (g_config->armorUseAmmoAp && g_pendingArmor.ammo && g::Ammo_ap.Resolved()) {
+        const float d0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 0);
+        const float d1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 4);
+        const float v0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 8);
+        const float v1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 12);
+        if (d0 != 0.0f || d1 != 0.0f || v0 != 0.0f || v1 != 0.0f) {
+            pen = g::AmmoApAt(g_pendingArmor.ammo, g_pendingArmor.distance);
+            havePen = true;
+        }
+    }
+    if (!havePen && g_config->armorFallbackCaliberAp && g_pendingArmor.caliber >= 0 &&
+        g_pendingArmor.caliber < static_cast<int>(g_config->calibers.size())) {
+        const float caliberAp = g_config->calibers[g_pendingArmor.caliber].armorAp;
+        if (caliberAp > 0.0f) {
+            pen = caliberAp;
+            havePen = true;
+        }
+    }
+    if (!havePen) {
+        pen = g_config->armorDefaultAp;
+    }
+    pen *= g_pendingArmor.penetrationAttenuation;
+    const float thr = arc.protection;
+    const float ref = ArmorReferenceMax(helmet);
+    const float roll = static_cast<float>(NextRandom()) / 4294967296.0f;
+    const ArmorOutcome out = EvaluateArmor(thr, pen, baseDamage, bluntBase, ref, helmet, roll, *g_config);
+    g_armorHealthProbe = ArmorHealthProbe{};
+    if (g::Entity_health.Resolved()) {
+        g_armorHealthProbe.active = true;
+        g_armorHealthProbe.target = target;
+        g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
+        g_armorHealthProbe.penetrated = out.penetrated;
+    }
+    float& amount = g::Damage_damage(damage);
+    if (out.penetrated) {
+        amount = out.finalDamage;
+    } else {
+        amount = out.bluntDamage;
+        const uint32_t id = g::Entity_id.Resolved() ? g::Entity_id(target) : 0;
+        g_armorBluntClient = ArmorBluntClientSuppression{true, target, id, GameNow()};
+    }
+    if (out.penetrated) {
+        g_armorBluntClient.active = false;
+    }
+    g_armorHealthProbe.applied = amount;
+    if (g::Damage_critChance.Resolved() && !out.penetrated) {
+        // A blunt impact is not a critical bullet hit.
+        g::Damage_critChance(damage) = 0.0f;
+    }
+    if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+        const char* name = g::TemplateName(target);
+        const char* ammoName = g_pendingArmor.ammo ? g::AmmoName(g_pendingArmor.ammo) : nullptr;
+        if (out.penetrated) {
+            g_api->Log("armor %s PEN: thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f red=%.3f final=%.2f ref=%.1f ammo=%s%s",
+                       helmet ? "helmet" : "torso", thr, pen, out.diff, out.probability, roll, baseDamage,
+                       out.reduction, out.finalDamage, ref, ammoName ? ammoName : "?",
+                       g_config->armorLogVerbose ? (name ? name : "?") : "");
+        } else {
+            g_api->Log("armor %s BLUNT: thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f blunt=%.2f ref=%.1f ammo=%s%s",
+                       helmet ? "helmet" : "torso", thr, pen, out.diff, out.probability, roll, bluntBase,
+                       out.bluntDamage, ref, ammoName ? ammoName : "?",
+                       g_config->armorLogVerbose ? (name ? name : "?") : "");
+        }
+    }
+}
+
+struct ArmorPendingComputation {
+    bool valid = false;
+    bool helmet = false;
+    float baseDamage = 0.0f;
+    float bluntBase = 0.0f;
+    float pen = 0.0f;
+    float thr = 0.0f;
+    float ref = 0.0f;
+    float roll = 0.0f;
+    ArmorOutcome out;
+};
+
+inline ArmorPendingComputation ComputePendingArmor(void* target, bool helmet)
+{
+    ArmorPendingComputation result;
+    if (!g_config || !target || !g_pendingArmor.active) {
+        return result;
+    }
+    ArmorArc arc = helmet ? SelectHelmetArc(target)
+                          : SelectTorsoArc(target, g_pendingArmor.direction, g_config->armorUseProtectionArc);
+    if (!arc.valid || (helmet && !g_config->armorHelmetEnabled)) {
+        return result;
+    }
+    const float baseDamage = g_config->armorUsesSurfaceRetention ? g_pendingArmor.retainedDamage
+                                                                 : g_pendingArmor.rawDamage;
+    const float bluntBase = g_config->bluntUsesSurfaceRetention ? g_pendingArmor.retainedDamage
+                                                                 : g_pendingArmor.rawDamage;
+    if (!(baseDamage > 0.0f)) {
+        return result;
+    }
+    float pen = 0.0f;
+    bool havePen = false;
+    if (g_config->armorUseAmmoAp && g_pendingArmor.ammo && g::Ammo_ap.Resolved()) {
+        const float d0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 0);
+        const float d1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 4);
+        const float v0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 8);
+        const float v1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 12);
+        if (d0 != 0.0f || d1 != 0.0f || v0 != 0.0f || v1 != 0.0f) {
+            pen = g::AmmoApAt(g_pendingArmor.ammo, g_pendingArmor.distance);
+            havePen = true;
+        }
+    }
+    if (!havePen && g_config->armorFallbackCaliberAp && g_pendingArmor.caliber >= 0 &&
+        g_pendingArmor.caliber < static_cast<int>(g_config->calibers.size())) {
+        const float caliberAp = g_config->calibers[g_pendingArmor.caliber].armorAp;
+        if (caliberAp > 0.0f) {
+            pen = caliberAp;
+            havePen = true;
+        }
+    }
+    if (!havePen) {
+        pen = g_config->armorDefaultAp;
+    }
+    pen *= g_pendingArmor.penetrationAttenuation;
+    result.valid = true;
+    result.helmet = helmet;
+    result.baseDamage = baseDamage;
+    result.bluntBase = bluntBase;
+    result.pen = pen;
+    result.thr = arc.protection;
+    result.ref = ArmorReferenceMax(helmet);
+    result.roll = static_cast<float>(NextRandom()) / 4294967296.0f;
+    result.out = EvaluateArmor(result.thr, pen, baseDamage, bluntBase, result.ref, helmet, result.roll, *g_config);
+    return result;
+}
+
+struct ArmorCallCapture {
+    bool active = false;
+    bool helmet = false;
+    void* target = nullptr;
+    float* outDamage = nullptr;
+    float* outCrit = nullptr;
+};
+inline ArmorCallCapture g_armorCall;
+
+inline int ArmorDamagePre(DK2ML_Regs* regs, void*)
+{
+    g_armorCall = ArmorCallCapture{};
+    if (!g_config || !g_pendingArmor.active) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (g_pendingArmor.shieldBlunt) {
+        return DK2ML_CALL_ORIGINAL; // the shield outcome is settled directly; do not run body armour again
+    }
+    if (!g_config->armorEnabled && !IsEnemyVip(g_pendingArmor.target)) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* armor = dk2ml::Arg<void*>(regs, 0);
+    void* tmpl = EquipmentTemplateOf(armor);
+    if (!tmpl || !g::EquipmentTemplate_type.Resolved()) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    const int32_t type = dk2ml::At<int32_t>(tmpl, g::EquipmentTemplate_type.Offset());
+    if (type != g::EquipmentTypeArmor && type != g::EquipmentTypeHelmet && type != g::EquipmentTypeHelmetNVG) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    g_pendingArmor.armorPieceSeen = true;
+    g_armorHealthProbe = ArmorHealthProbe{};
+    g_armorBluntClient.active = false;
+    float* outDamage = dk2ml::Arg<float*>(regs, 8);
+    float* outCrit = dk2ml::Arg<float*>(regs, 9);
+    if (!outDamage) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    g_armorCall.active = true;
+    g_armorCall.helmet = type != g::EquipmentTypeArmor;
+    g_armorCall.target = g_pendingArmor.target;
+    g_armorCall.outDamage = outDamage;
+    g_armorCall.outCrit = outCrit;
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
+{
+    const ArmorCallCapture call = g_armorCall;
+    g_armorCall = ArmorCallCapture{};
+    if (!call.active || !call.outDamage || !g_config || !g_pendingArmor.active) {
+        return;
+    }
+    if (!g_config->armorEnabled && !IsEnemyVip(call.target)) {
+        return;
+    }
+    // A false return is native AP penetration; a true return with non-zero damage is a coverage
+    // miss (the fallback limb-damage case). Both a native block and a covered native penetration
+    // must go through the FHB probability table.
+    const bool nativePenetration = dk2ml::Result<uint8_t>(regs) == 0;
+    if (!nativePenetration && *call.outDamage > 0.0f) {
+        return; // coverage miss: leave the fallback limb-damage case untouched
+    }
+    if (nativePenetration) {
+        g_pendingArmor.skipLimbFallback = true;
+    }
+    if (IsEnemyVip(call.target)) {
+        // HVTs are inserted by the FHB VIP friendly-fire path. Keep that path effective even
+        // when their VIP outfit has very high protection: bypass the normal armor conversion.
+        g_pendingArmor.skipLimbFallback = true;
+        if (*call.outDamage > 0.0f) {
+            return;
+        }
+        const float bypassDamage = g_config->armorUsesSurfaceRetention ? g_pendingArmor.retainedDamage
+                                                                       : g_pendingArmor.rawDamage;
+        if (!(bypassDamage > 0.0f)) {
+            return;
+        }
+        *call.outDamage = bypassDamage;
+        if (call.outCrit) {
+            *call.outCrit = 0.0f;
+        }
+        g_armorHealthProbe = ArmorHealthProbe{};
+        g_armorHealthProbe.active = true;
+        g_armorHealthProbe.target = call.target;
+        g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
+        g_armorHealthProbe.applied = bypassDamage;
+        g_armorHealthProbe.vip = true;
+        RecordArmorClientResult(call.target, true, bypassDamage, false, true);
+        if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+            const char* name = g::TemplateName(call.target);
+            g_api->Log("armor HVT bypass: %s before=%.2f damage=%.2f",
+                       name ? name : "?", g_pendingArmor.beforeHealth, bypassDamage);
+        }
+        return;
+    }
+    const ArmorPendingComputation result = ComputePendingArmor(call.target, call.helmet);
+    if (!result.valid) {
+        return;
+    }
+    *call.outDamage = result.out.penetrated ? result.out.finalDamage : result.out.bluntDamage;
+    if (call.outCrit) {
+        *call.outCrit = 0.0f;
+    }
+    if (g::Entity_health.Resolved()) {
+        g_armorHealthProbe = ArmorHealthProbe{};
+        g_armorHealthProbe.active = true;
+        g_armorHealthProbe.target = call.target;
+        g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
+        g_armorHealthProbe.applied = *call.outDamage;
+        g_armorHealthProbe.penetrated = result.out.penetrated;
+    }
+    if (result.out.penetrated) {
+        g_armorBluntClient.active = false;
+    } else {
+        const uint32_t id = g::Entity_id.Resolved() ? g::Entity_id(call.target) : 0;
+        g_armorBluntClient = ArmorBluntClientSuppression{true, call.target, id, GameNow()};
+    }
+    RecordArmorClientResult(call.target, result.out.penetrated,
+                            result.out.penetrated ? result.out.finalDamage : result.out.bluntDamage);
+    if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+        const char* name = g::TemplateName(call.target);
+        const char* ammoName = g_pendingArmor.ammo ? g::AmmoName(g_pendingArmor.ammo) : nullptr;
+        if (result.out.penetrated) {
+            g_api->Log("armor %s PEN: thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f red=%.3f final=%.2f ref=%.1f ammo=%s%s",
+                       result.helmet ? "helmet" : "torso", result.thr, result.pen, result.out.diff,
+                       result.out.probability, result.roll, result.baseDamage, result.out.reduction,
+                       result.out.finalDamage, result.ref, ammoName ? ammoName : "?",
+                       g_config->armorLogVerbose ? (name ? name : "?") : "");
+        } else {
+            g_api->Log("armor %s BLUNT: thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f blunt=%.2f ref=%.1f ammo=%s%s",
+                       result.helmet ? "helmet" : "torso", result.thr, result.pen, result.out.diff,
+                       result.out.probability, result.roll, result.bluntBase, result.out.bluntDamage,
+                       result.ref, ammoName ? ammoName : "?",
+                       g_config->armorLogVerbose ? (name ? name : "?") : "");
+        }
+    }
+}
+
+inline int EntityDamagePre(DK2ML_Regs* regs, void*)
+{
+    if (!g_config) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* target = dk2ml::Arg<void*>(regs, 0);
+    void* damage = dk2ml::Arg<void*>(regs, 1);
+    if (!target || !damage) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (!g_config->armorEnabled && !IsEnemyVip(target)) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    const bool match = g_pendingArmor.active && g_pendingArmor.target == target &&
+                       g::Damage_type.Resolved() &&
+                       g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get());
+    if (!match) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    const bool critical = g::Damage_flagCritHit.Resolved() && g::Damage_flagCritHit(damage) != 0;
+    if (g_pendingArmor.shieldBlunt && g::Damage_damage.Resolved() && g::Entity_health.Resolved()) {
+        const float blunt = g_pendingArmor.shieldBluntDamage;
+        g::Damage_damage(damage) = blunt;
+        g::Entity_health(target) = g_pendingArmor.beforeHealth - blunt;
+        g_armorHealthProbe = ArmorHealthProbe{};
+        g_armorHealthProbe.active = true;
+        g_armorHealthProbe.target = target;
+        g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
+        g_armorHealthProbe.applied = blunt;
+        g_armorHealthProbe.shield = true;
+        RecordArmorClientResult(target, true, blunt, false, false, true);
+    }
+    if (!g_armorHealthProbe.active && !g_pendingArmor.skipLimbFallback && !critical && !IsEnemyVip(target) &&
+        g_config->armorEnabled && g_config->armorLimbDamageEnabled &&
+        g::Damage_damage.Resolved() && g::Entity_health.Resolved()) {
+        bool coveragePassed = g_pendingArmor.armorPieceSeen;
+        if (!coveragePassed) {
+            // A human with no armour has no native coverage roll. Simulate the configurable
+            // unarmored coverage percentage for the limb fallback only.
+            const float roll = static_cast<float>(NextRandom()) / 4294967296.0f;
+            coveragePassed = roll < g_config->armorUnarmoredCoveragePercent / 100.0f;
+        }
+        if (coveragePassed) {
+            const float nativeDamage = g::Damage_damage(damage);
+            const float limbDamage = nativeDamage * (g_config->armorLimbDamagePercent / 100.0f);
+            if (nativeDamage > 0.0f && limbDamage < nativeDamage) {
+                g::Damage_damage(damage) = limbDamage;
+                g::Entity_health(target) = g_pendingArmor.beforeHealth - limbDamage;
+                g_armorHealthProbe = ArmorHealthProbe{};
+                g_armorHealthProbe.active = true;
+                g_armorHealthProbe.target = target;
+                g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
+                g_armorHealthProbe.applied = limbDamage;
+                g_armorHealthProbe.limb = true;
+                RecordArmorClientResult(target, true, limbDamage, true);
+            }
+        }
+    }
+    if (g_armorHealthProbe.active && g::Entity_health.Resolved()) {
+        const float after = g::Entity_health(target);
+        if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+            const float delta = g_armorHealthProbe.before - after;
+            const char* name = g::TemplateName(target);
+            g_api->Log("armor %s %s: before=%.2f after=%.2f delta=%.2f expected=%.2f result=%s",
+                       g_armorHealthProbe.vip ? "hvt" :
+                       (g_armorHealthProbe.limb ? "limb" : (g_armorHealthProbe.shield ? "shield" : "health")),
+                       name ? name : "?",
+                       g_armorHealthProbe.before, after, delta, g_armorHealthProbe.applied,
+                       delta > 0.0001f ? "APPLIED" : "NO_CHANGE");
+        }
+        g_armorHealthProbe = ArmorHealthProbe{};
+    }
+    g_pendingArmor.active = false;
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline void EntityDamagePost(DK2ML_Regs* regs, void*)
+{
+    if (!g_armorHealthProbe.active || !g::Entity_health.Resolved()) {
+        return;
+    }
+    // Argument registers may be clobbered by the original call; the probe captured the target in pre.
+    (void)regs;
+    void* target = g_armorHealthProbe.target;
+    const float after = g::Entity_health(target);
+    if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+        const float delta = g_armorHealthProbe.before - after;
+        const char* name = g::TemplateName(target);
+        g_api->Log("armor health %s: before=%.2f after=%.2f delta=%.2f expected=%.2f result=%s",
+                   name ? name : "?", g_armorHealthProbe.before, after, delta, g_armorHealthProbe.applied,
+                   delta > 0.0001f ? "APPLIED" : "NO_CHANGE");
+    }
+    g_armorHealthProbe = ArmorHealthProbe{};
+}
+
+inline int ClientDamagePre(DK2ML_Regs* regs, void*)
+{
+    void* target = dk2ml::Arg<void*>(regs, 0);
+    void* damage = dk2ml::Arg<void*>(regs, 1);
+    if (!target || !damage) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (g_config && g_config->armorEnabled && g::Damage_type.Resolved() &&
+        g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get())) {
+        ApplyRecordedEffectiveAp(target, damage);
+    }
+    if (g_config && (g_config->debug || g_config->armorDebugLog) && g_api && g::Damage_type.Resolved() &&
+        g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get())) {
+        static std::atomic<long> clientLogs{0};
+        if (clientLogs.fetch_add(1) < 8) {
+            const uint32_t id = g::Entity_id.Resolved() ? g::Entity_id(target) : 0;
+            g_api->Log("client hit: target=%p id=%u dmg=%.2f armor=%d crit=%d record=%d id=%u",
+                       target, id, g::Damage_damage.Resolved() ? g::Damage_damage(damage) : -1.0f,
+                       g::Damage_flagArmorHit.Resolved() ? static_cast<int>(g::Damage_flagArmorHit(damage)) : -1,
+                       g::Damage_flagCritHit.Resolved() ? static_cast<int>(g::Damage_flagCritHit(damage)) : -1,
+                       g_armorBluntClient.active ? 1 : 0, g_armorBluntClient.entityId);
+        }
+    }
+    ShieldZeroDamage(target, damage);
+    if (g_config && (g_config->armorEnabled || g_config->friendlyFireHvt) && g::Damage_type.Resolved() &&
+        g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
+        g::Damage_damage.Resolved()) {
+        ArmorClientResult* result = FindArmorClientResult(target);
+        if (result) {
+            const float nativeClientDamage = g::Damage_damage(damage);
+            if (result->vip) {
+                g::Damage_damage(damage) = result->damage;
+                if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                    const char* name = g::TemplateName(target);
+                    g_api->Log("client HVT friendly fire: %s damage=%.2f", name ? name : "?", result->damage);
+                }
+            } else if (result->limb) {
+                g::Damage_damage(damage) = result->damage;
+                if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                    const char* name = g::TemplateName(target);
+                    g_api->Log("client limb: %s damage=%.2f", name ? name : "?", result->damage);
+                }
+            } else if (result->shield) {
+                g::Damage_damage(damage) = result->damage;
+                if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                    const char* name = g::TemplateName(target);
+                    g_api->Log("client shield: %s damage=%.2f", name ? name : "?", result->damage);
+                }
+            } else if (result->penetrated) {
+                if (nativeClientDamage <= 0.0001f) {
+                    g::Damage_damage(damage) = result->damage;
+                }
+                if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                    const char* name = g::TemplateName(target);
+                    g_api->Log("client armor PEN: %s damage=%.2f", name ? name : "?", result->damage);
+                }
+            } else if (nativeClientDamage <= 0.0001f) {
+                g::Damage_damage(damage) = 0.0f;
+                if (g::Damage_critChance.Resolved()) {
+                    g::Damage_critChance(damage) = 0.0f;
+                }
+                if (g::Damage_flagCritHit.Resolved()) {
+                    g::Damage_flagCritHit(damage) = 0;
+                }
+                if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                    const char* name = g::TemplateName(target);
+                    g_api->Log("armor blunt: suppressed client hit effects for %s", name ? name : "?");
+                }
+            }
+            result->consumed = true;
+        }
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+inline int DamagePre(DK2ML_Regs* regs, void*)
+{
+    if (!Enabled() && !(g_config && (g_config->armorEnabled || g_config->friendlyFireHvt))) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* target = dk2ml::Arg<void*>(regs, 0);
+    void* damage = dk2ml::Arg<void*>(regs, 1);
+    if (!target || !damage) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
+        ShieldZeroDamage(target, damage)) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
+        g_config && g::Damage_damage.Resolved()) {
+        g::Damage_damage(damage) *= g_config->bulletDamageMultiplier;
+    }
+    float rawDamage = g::Damage_damage(damage);
+    Shot* shot = Current();
+    if (!Enabled()) {
+        RememberArmorContext(target, damage, shot, rawDamage, rawDamage);
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (!shot || !shot->bullet) {
+        RememberArmorContext(target, damage, shot, rawDamage, rawDamage);
+        return DK2ML_CALL_ORIGINAL;
+    }
+    float retainedDamage = rawDamage;
+    const g::Vec3& at = g::Damage_hitPos(damage);
+    for (int i = 0; i < shot->behindCount; ++i) {
+        const AttenEntry& entry = shot->behind[i];
+        if (entry.entity != target) {
+            continue;
+        }
+        const float dx = at.x - entry.x;
+        const float dy = at.y - entry.y;
+        const float dz = at.z - entry.z;
+        if (dx * dx + dy * dy + dz * dz > 1.0f) {
+            continue; // another hit on the same body
+        }
+        float& amount = g::Damage_damage(damage);
+        const float before = rawDamage;
+        amount *= entry.factor;
+        retainedDamage = amount;
+        if (g::Damage_critChance.Resolved()) {
+            float& crit = g::Damage_critChance(damage);
+            crit *= entry.critFactor;
+            if (crit < 0.0f) {
+                crit = 0.0f;
+            }
+        }
+        if (g_seenDamage.fetch_add(1) == 0) {
+            g_api->Log("first damage scaled behind a crossed surface: %.1f -> %.1f", before, amount);
+        }
+        Debug("damage behind a crossed surface: %.1f -> %.1f (kept %.0f%%)", before, amount, entry.factor * 100.0f);
+        break;
+    }
+    Shot::ShieldLayer* shieldLayer = ShieldLayerFor(shot, target);
+    if (shieldLayer) {
+        const float shieldBase = retainedDamage;
+        const char* targetName = g::TemplateName(target);
+        if (shieldLayer->penetrated) {
+            const float factor = 1.0f - shieldLayer->reduction;
+            retainedDamage *= factor;
+            rawDamage *= factor;
+            g::Damage_damage(damage) = retainedDamage;
+            if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                g_api->Log("shield PEN: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f red=%.3f final=%.2f ref=%.1f",
+                           targetName ? targetName : "?", shieldLayer->threshold, shieldLayer->pen,
+                           shieldLayer->pen - shieldLayer->threshold, shieldLayer->probability, shieldLayer->roll,
+                           shieldBase, shieldLayer->reduction, retainedDamage, shieldLayer->referenceMax);
+            }
+        } else {
+            const ArmorOutcome shieldOutcome =
+                EvaluateArmor(shieldLayer->threshold, shieldLayer->pen, retainedDamage, retainedDamage,
+                              shieldLayer->referenceMax, false, shieldLayer->roll, *g_config);
+            retainedDamage = shieldOutcome.bluntDamage;
+            g::Damage_damage(damage) = retainedDamage;
+            if (g::Damage_critChance.Resolved()) {
+                g::Damage_critChance(damage) = 0.0f;
+            }
+            if (g::Damage_flagCritHit.Resolved()) {
+                g::Damage_flagCritHit(damage) = 0;
+            }
+            if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                g_api->Log("shield BLUNT: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f blunt=%.2f ref=%.1f",
+                           targetName ? targetName : "?", shieldLayer->threshold, shieldLayer->pen,
+                           shieldLayer->pen - shieldLayer->threshold, shieldLayer->probability, shieldLayer->roll,
+                           shieldBase, retainedDamage, shieldLayer->referenceMax);
+            }
+        }
+    }
+    RememberArmorContext(target, damage, shot, rawDamage, retainedDamage);
+    WriteEffectiveAp(target, damage);
+    if (shieldLayer && !shieldLayer->penetrated) {
+        g_pendingArmor.shieldBlunt = true;
+        g_pendingArmor.shieldBluntDamage = retainedDamage;
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
+// After the game restarts itself in place (the Mods menu's restart option), nothing of the previous run of that GUI is
+// valid: a leaked shot depth would make every later ray look like a bullet query.
+inline void ResetAllState()
+{
+    g_humanSurfacesIndexed = false;
+    g_soundIdCache.clear();
+    g_soundWarningCount = 0;
+    g_shotDepth = 0;
+    g_traceDepth = 0;
+    g_probing = 0;
+    g_fxCount = 0;
+    g_damageCount = 0;
+    for (CoverReaction& reaction : g_coverReactions) {
+        reaction = CoverReaction{};
+    }
+}
+
+inline void ResetArmorTransientState()
+{
+    g_pendingArmor = PendingArmor{};
+    g_armorHealthProbe = ArmorHealthProbe{};
+    g_armorCall = ArmorCallCapture{};
+    g_armorBluntClient = ArmorBluntClientSuppression{};
+    for (ArmorClientResult& result : g_armorClientResults) {
+        result = ArmorClientResult{};
+    }
+    g_armorClientNext = 0;
+    for (EffectiveApRecord& record : g_effectiveApRecords) {
+        record = EffectiveApRecord{};
+    }
+    g_effectiveApNext = 0;
+    for (ShieldHit& hit : g_shieldHits) {
+        hit = ShieldHit{};
+    }
+    g_shieldHitSeq = 0;
+}
+
+} // namespace pen
+
+inline void SetPenSettings(cfg::Settings* settings)
+{
+    pen::g_config = settings;
+}
+
+inline void SetPenWallPenCompat(bool enabled)
+{
+    pen::g_compatWallPen = enabled;
+    pen::g_wallPenOwnsAi = enabled && pen::WallPenLoaded();
+}

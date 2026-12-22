@@ -1,0 +1,121 @@
+# FBI HRT Ballistics
+
+面向 **Door Kickers 2** 的原生 [dk2ml](https://github.com/gabrweu/doorkickers-modloader) 插件。功能包括按口径的子弹穿透、逐层伤害与穿甲衰减、木门破坏、真实跳弹、友军伤害、护甲格挡伤害、敌人反应以及可配置的命中音效。
+
+[English](README.md)
+
+## 主要功能
+
+- **材质系统：**`wall`、`wood`、`metal`、`fence`、`thickmetal`、`armorsteel`、`human`，以及 `block` / `pass`。
+- **口径系统：**每种口径有独立的穿透概率、层数限制、伤害保留、AP 保留、护甲门槛和破坏次数。AP / JHP 分属不同族；霰弹按弹丸数量分组。
+- **护甲：**躯干/头盔防护弧、弹药 AP 距离曲线、护甲减伤、钝伤、四肢回退和持盾者掩护。
+- **友军伤害：**队友、平民/人质、HVT 分别由独立设置控制；支持其他模组的不同 group 的 `GOODGUY` 单位。
+- **AI 反应：**敌人被穿透射击或压制后可躲避或还击；听到门口动静时会隔着关闭的门开火。
+- **命中音效：**材质命中、人体命中、护甲格挡、跳弹和近失弹 whiz。详见[音效](#音效)。
+- **工具：**游戏内设置面板、独立配置编辑器、配置生成器和自动弹药扫描器。
+
+## 需求
+
+- Door Kickers 2 **1.15**（游戏版本 115）
+- [dk2ml Modloader](https://github.com/gabrweu/doorkickers-modloader) v2.0.2 或兼容版本：游戏根目录需要 `dk2ml.dll`、`dbghelp.dll` 及匹配的符号文件（`DoorKickers2.pdb` 或 `dk2ml-symbols-*.dk2sym`）。
+- 可选编辑器是独立的 `.NET Framework` WinForms 可执行文件，Windows 10/11 无需另外安装运行时。
+
+## 安装
+
+仓库已经包含可直接使用的公开版：`native/FHB_Ballistics.dll` 和 `FHB_WallPen_Editor.exe`。
+
+1. 把整个目录放到 `<DoorKickers2>\mods_upload\` 下（文件夹名任意，例如 `FBI-HRT-Ballistics`）。
+2. 启动游戏，在 **Mods** 菜单中启用 **FBI HRT Ballistics**。
+3. 完全重启游戏，原生 DLL 才会加载。
+4. 不要把 `FHB_Ballistics.dll` 再放进 `mods_native`，否则会覆盖本包中的版本。
+
+如果要在仓库内重新构建并安装，请按[从源码构建](#从源码构建)的目录布局操作，然后运行 `install.ps1`。它会把测试/创意工坊上传用的完整目录准备到 `<DoorKickers2>\mods_upload\FBI HRT Ballistics`。
+
+## 音效
+
+音效配置位于：
+
+```text
+%LOCALAPPDATA%\KillHouseGames\DoorKickers2\dk2ml\FHB_Ballistics\penetration.ini
+```
+
+的 `[sounds]` 段。游戏内 **Sound** 设置区提供：
+
+- **Enable FHB sound effects**：FHB 音效总开关，写回 `[sounds] enabled=1/0`。
+- **Friendly hearing range (m)**：友军听觉范围，**7–50 米，默认 15 米**，写回 `[sounds] friendly_range`。
+
+### 默认事件映射
+
+| 事件 | 默认值 |
+|---|---|
+| 墙 / 围栏 | `wall_break` |
+| 木头 | `wood_break` |
+| 金属 / 厚金属 / 装甲钢 | `metal_hit` |
+| 人体命中 | `melee_hit` |
+| 护甲或盾牌格挡 | `metal_hit` |
+| 跳弹 | `mod:sounds/ricochet_01.wav` |
+| 近失弹 | `mod:sounds/near_miss_01.wav`、`near_miss_02.wav`、`near_miss_03.wav`，每次随机一个 |
+
+每个值可以是游戏音效库 ID（例如 `wall_break`）、游戏目录相对 `.wav`/`.ogg` 路径，或以 `mod:` 开头、从当前模组目录解析的路径。普通事件用逗号分隔的多个条目会同时播放；`near_miss_random=1` 表示近失弹随机选一个条目。
+
+其他默认值：
+
+- `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
+- `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
+- `material_volume=0.65`、`material_full_distance=3`、`material_fade_distance=12`、`material_min_volume=0.15`：材料命中声按离最近存活友军的距离衰减音量。
+- FHB 音效通过 `SoundManager::Play` 立即播放，可叠加而不会排队。
+- 触发点距离最近存活玩家方 `GOODGUY` 超过 `friendly_range` 时不播放。
+
+仓库附带的音效文件为标准 16-bit PCM、44.1 kHz 双声道 WAV，只含 `fmt` 和 `data` 块，不含会触发游戏报错的 `LIST` 元数据块。
+
+## 配置与编辑器
+
+完整运行时配置位于上面的 `penetration.ini`。较完整的机制和配置参考：[README_zh.txt](README_zh.txt) · [README_en.txt](README_en.txt)。
+
+`FHB_WallPen_Editor.exe` 可编辑穿透、口径、弹药映射、表面、衰减和护甲设置。`Scan_Ammo.bat` / `tools/classify_ammo.py` 会扫描已安装的游戏与创意工坊 XML，补全新弹药和口径。修改前请备份配置；大部分设置需要完全重启游戏。
+
+## 仓库结构
+
+```text
+src/                 原生插件源码（C++17，CMake + MSVC x64）
+editor/Program.cs    WinForms 配置编辑器源码
+tools/               配置生成器与弹药分类器
+defaults/            随附默认 penetration.ini
+sounds/              随附音效
+native/              预构建发布 DLL
+mod.xml              Door Kickers 2 模组清单
+build.ps1            构建 native/FHB_Ballistics.dll
+build_editor.ps1     构建 FHB_WallPen_Editor.exe
+install.ps1          准备本地 mods_upload 文件夹
+```
+
+## 从源码构建
+
+需要 Windows、Visual Studio 2022（使用 C++ 的桌面开发 / MSVC x64）、CMake 3.20+、Ninja 和 dk2ml 头文件。默认的 CMake 路径假定仓库位于 `<DoorKickers2>\mods_upload\<仓库文件夹>`，Modloader 开发模板位于 `<DoorKickers2>\dk2ml-template-for-devs-v2.0.2\dk2ml`。
+
+```powershell
+cd "<DoorKickers2>\mods_upload\FBI-HRT-Ballistics"
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+powershell -ExecutionPolicy Bypass -File .\build_editor.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`build.ps1` 把 DLL 输出到 `<DoorKickers2>\_fhb_build\FHB_Ballistics.dll`；`install.ps1` 会把 DLL、默认配置、文档、清单、图片和编辑器复制到 `<DoorKickers2>\mods_upload\FBI HRT Ballistics`。
+
+如果 Modloader 头文件位于别处，可手动配置：
+
+```powershell
+cmake -S .\src -B ..\..\_fhb_build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDK2ML_INCLUDE="C:\path\to\dk2ml"
+cmake --build ..\..\_fhb_build
+```
+
+## 致谢
+
+- 各口径对墙体和木门的概率数据参考 [Wall Penetrating](https://steamcommunity.com/sharedfiles/filedetails/?id=3813074547)。
+- 兼容目标：[Triview Assault](https://steamcommunity.com/sharedfiles/filedetails/?id=3826617717)。
+- [Door Kickers 2 Modloader](https://github.com/gabrweu/doorkickers-modloader)。
+- 插件、配置生成器与编辑器使用 DeepSeek Harness 开发。
+
+## 许可
+
+本仓库未附带许可证文件。重新分发本模组或其附带资源前，请先联系作者。
