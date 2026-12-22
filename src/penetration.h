@@ -515,6 +515,21 @@ inline bool IsSoundNearFriendly(const g::Vec3& position, float range)
     return distance < 0.0f || distance <= range; // missing state must never suppress otherwise valid audio.
 }
 
+inline bool UseDistantSoundFor(const g::Vec3& position)
+{
+    if (!g_config || !(g_config->sounds.distantSoundDistance > 0.0f)) {
+        return false;
+    }
+    const float distance = NearestFriendlyDistance(position);
+    return distance >= 0.0f && distance > g_config->sounds.distantSoundDistance;
+}
+
+inline const std::string& SelectDistantSound(const std::string& nearGroup, const std::string& distantGroup,
+                                             bool useDistant)
+{
+    return useDistant && !distantGroup.empty() ? distantGroup : nearGroup;
+}
+
 inline float FriendlyRangeGain(const g::Vec3& position)
 {
     if (!g_config) {
@@ -662,13 +677,26 @@ inline void PlayMaterialSound(int material, const g::Vec3& position, bool afterH
             }
         }
     }
+    const bool distant = UseDistantSoundFor(position);
     switch (material) {
-    case cfg::MAT_WALL: PlaySoundEvent(s.wall, position, volume); break;
-    case cfg::MAT_WOOD: PlaySoundEvent(s.wood, position, volume); break;
-    case cfg::MAT_METAL: PlaySoundEvent(s.metal, position, volume); break;
-    case cfg::MAT_FENCE: PlaySoundEvent(s.fence, position, volume); break;
-    case cfg::MAT_THICKMETAL: PlaySoundEvent(s.thickmetal, position, volume); break;
-    case cfg::MAT_ARMORSTEEL: PlaySoundEvent(s.armorsteel, position, volume); break;
+    case cfg::MAT_WALL:
+        PlaySoundEvent(SelectDistantSound(s.wall, s.wallDistant, distant), position, volume);
+        break;
+    case cfg::MAT_WOOD:
+        PlaySoundEvent(SelectDistantSound(s.wood, s.woodDistant, distant), position, volume);
+        break;
+    case cfg::MAT_METAL:
+        PlaySoundEvent(SelectDistantSound(s.metal, s.metalDistant, distant), position, volume);
+        break;
+    case cfg::MAT_FENCE:
+        PlaySoundEvent(SelectDistantSound(s.fence, s.fenceDistant, distant), position, volume);
+        break;
+    case cfg::MAT_THICKMETAL:
+        PlaySoundEvent(SelectDistantSound(s.thickmetal, s.thickmetalDistant, distant), position, volume);
+        break;
+    case cfg::MAT_ARMORSTEEL:
+        PlaySoundEvent(SelectDistantSound(s.armorsteel, s.armorsteelDistant, distant), position, volume);
+        break;
     default: break;
     }
 }
@@ -681,8 +709,12 @@ inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position, bool ene
     const cfg::SoundSettings& s = g_config->sounds;
     float volume = armourBlocked ? s.armorVolume : s.humanVolume;
     volume *= std::fmax(0.0f, std::fmin(2.0f, s.hitVolume));
+    const bool distant = UseDistantSoundFor(position);
+    const std::string& selected =
+        armourBlocked ? SelectDistantSound(s.armor, s.armorDistant, distant)
+                      : SelectDistantSound(s.human, s.humanDistant, distant);
     // Hit feedback is exempt from camera attenuation and uses the later hit-specific range fade.
-    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, volume, false, true,
+    PlaySoundEvent(selected, position, volume, false, true,
                    HitRangeGain(position, enemyHit));
 }
 
@@ -2508,17 +2540,19 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         !g::Human_humanType.Resolved() || !g::Entity_health.Resolved()) {
         return;
     }
-    // Choose the flyby group from the ammunition's own audibleSoundRadius (loaded from equipment XML):
-    // >=15 m uses supersonic_crack, below 15 m uses bullet. Unknown ammo falls back to the quieter bullet group.
+    // Every near miss plays the whiz group. For audibleSoundRadius >= 15 the crack is played first (immediately),
+    // while the whiz goes through the near-miss delay queue, so the crack lands one frame earlier. Unknown ammo
+    // behaves as a subsonic bullet and gets only the whiz.
     const char* ammoName = shot->ammo ? g::AmmoName(shot->ammo) : nullptr;
     const EquipmentSound* ammoSound = EquipmentSoundFor(ammoName);
     const float audibleRadius = ammoSound ? ammoSound->normal : -1.0f;
     const bool supersonic = audibleRadius >= 15.0f;
     const cfg::SoundSettings& soundSettings = g_config->sounds;
-    const std::string& nearMissSound = supersonic
-        ? (soundSettings.nearMissSupersonic.empty() ? soundSettings.nearMiss : soundSettings.nearMissSupersonic)
-        : (soundSettings.nearMissBullet.empty() ? soundSettings.nearMiss : soundSettings.nearMissBullet);
-    if (nearMissSound.empty()) {
+    const std::string& whizSound =
+        soundSettings.nearMissWhiz.empty() ? soundSettings.nearMiss : soundSettings.nearMissWhiz;
+    const std::string& crackSound =
+        soundSettings.nearMissCrack.empty() ? soundSettings.nearMiss : soundSettings.nearMissCrack;
+    if (whizSound.empty()) {
         return;
     }
     float pathLength = trace.params.distance;
@@ -2606,14 +2640,18 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         }
         // Whiz feedback is tied to a nearby friendly, so it ignores camera gain; near_miss_volume still lowers it
         // below the old 1.0 level so it does not mask gunfire.
-        QueueNearMissSound(nearMissSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom);
+        if (supersonic && !crackSound.empty()) {
+            PlaySoundEvent(crackSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, true);
+        }
+        QueueNearMissSound(whizSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom);
         if (g_api) {
             const char* name = g::TemplateName(human);
             static std::atomic<long> playedLogs{0};
             if (playedLogs.fetch_add(1) < 12) {
-                g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m, group=%s, audibleSoundRadius=%.1f)",
-                           name ? name : "?", std::sqrt(distance2), radius,
-                           supersonic ? "supersonic_crack" : "bullet", audibleRadius);
+                g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m, audibleSoundRadius=%.1f, "
+                           "whiz=%s, crack=%s, crackFirst=%d)",
+                           name ? name : "?", std::sqrt(distance2), radius, audibleRadius,
+                           whizSound.c_str(), supersonic ? crackSound.c_str() : "off", supersonic ? 1 : 0);
             }
         }
         ++played;

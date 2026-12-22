@@ -48,23 +48,25 @@
 
 | 事件 | 默认值 |
 |---|---|
-| 墙 / 围栏 | `wall_break` |
-| 木头 | `wood_break` |
-| 金属 / 厚金属 / 装甲钢 | `metal_hit` |
-| 人体命中 | `fhb_flesh_hit` |
-| 身体护甲格挡 | `fhb_armor_hit` |
+| 墙 / 围栏 | `fhb_concrete_hit`（远距：`fhb_concrete_distant`） |
+| 木头 | `fhb_wood_hit`（远距：`fhb_wood_distant`） |
+| 金属 / 厚金属 / 装甲钢 | `fhb_metal_hit`（远距：`fhb_metal_distant`） |
+| 人体命中 | `fhb_body_hit`（远距：`fhb_body_distant`） |
+| 身体护甲格挡 | `fhb_bodyarmor_hit`（远距：`fhb_bodyarmor_distant`） |
 | 盾牌格挡 | FHB 不播放（仅保留原版盾牌声） |
 | 跳弹 | `fhb_ricochet` |
-| 近失弹（audibleSoundRadius ≥ 15） | `fhb_near_miss_supersonic`（5 个变体） |
-| 近失弹（audibleSoundRadius < 15） | `fhb_near_miss_bullet`（3 个变体） |
+| 近失弹（所有子弹） | `fhb_near_miss_whiz`（6 个变体） |
+| 近失弹（audibleSoundRadius ≥ 15） | 同时播放 `fhb_near_miss_crack`（4 个变体）；crack 先触发，whiz 晚一帧再触发 |
+| 预留、尚未调用 | `glass`、`heavybullet_gen`、`hel_ric`、`plastic`、`soil`、`water`（含各自的 `_distant` 组） |
 
 每个值都是音效库 ID。FHB 自己的音效声明在 `sounds/fhb_sounds_library.xml`，文件存放在 `sounds/sfx/fhb/`，格式与游戏本体 `data/sounds/sounds_library.xml` 的 `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` 一致。所有自定义 ID 和文件名都带 `fhb_` 前缀，避免与原版或其它模组冲突。自定义 WAV 为标准 16-bit PCM、44.1 kHz 双声道，只含 `fmt` 与 `data` 块，不含会触发游戏报错的 `LIST` 元数据块。
 
 其他默认值：
 
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
-- `near_miss_supersonic=fhb_near_miss_supersonic`、`near_miss_bullet=fhb_near_miss_bullet`：近失弹组按弹药模板的 `audibleSoundRadius` 选择：≥15 米用 5 个 supersonic_crack 变体；<15 米（或未知）用 3 个 bullet 变体。
-- `near_miss_volume=0.9`：新近失弹素材的音量倍率。`near_miss_delay_ms=10` 会让近失弹声先入队10毫秒再播放；设为0关闭延迟。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
+- `near_miss_whiz=fhb_near_miss_whiz`、`near_miss_crack=fhb_near_miss_crack`：每次近失都播放 whiz 组。弹药模板 `audibleSoundRadius` ≥15 时，先立刻播放 crack，whiz 入队到下一帧；<15（或未知）只播放 whiz。
+- `near_miss_volume=0.9`：近失弹 whiz/crack 音量倍率。`near_miss_delay_ms=10` 会让 whiz 先入队10毫秒再播放；设为0关闭延迟。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
+- `distant_sound_distance=8.0`：距最近存活友军超过该距离时，有 `_distant` 组的类别会使用远距离素材；设为0关闭。全部 yx 素材已加载；glass、heavybullet_gen、hel_ric、plastic、soil、water 已在配置/XML 预留但尚未被玩法事件调用。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `armor_volume=1.0`、`human_volume=1.0`：身体护甲格挡声和肉体命中声的独立音量倍率。命中声从真实客户端伤害结果触发（护甲挡住 / 穿透 / 无甲肉体命中），而不是只依赖穿透轨迹。
 - `hit_volume=1.0`：所有护甲/肉体命中声（敌我双方）的音量倍率。命中声不受相机衰减。友方/队友命中使用 `hit_fade_start=8.0`（距离最近存活友军 8 米内满音量，到 `friendly_range=15` 平滑归零）。

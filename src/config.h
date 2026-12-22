@@ -52,14 +52,22 @@ struct AmmoRule {
 // "wall_break") or a game-relative .wav/.ogg path. Empty values are valid placeholders for a later custom sound.
 struct SoundSettings {
     bool enabled = true;
-    std::string wall = "wall_break";
-    std::string wood = "wood_break";
-    std::string metal = "metal_hit";
-    std::string fence = "wall_break";
-    std::string thickmetal = "metal_hit";
-    std::string armorsteel = "metal_hit";
-    std::string human = "fhb_flesh_hit";
-    std::string armor = "fhb_armor_hit";
+    std::string wall = "fhb_concrete_hit";
+    std::string wood = "fhb_wood_hit";
+    std::string metal = "fhb_metal_hit";
+    std::string fence = "fhb_concrete_hit";
+    std::string thickmetal = "fhb_metal_hit";
+    std::string armorsteel = "fhb_metal_hit";
+    std::string wallDistant = "fhb_concrete_distant";
+    std::string woodDistant = "fhb_wood_distant";
+    std::string metalDistant = "fhb_metal_distant";
+    std::string fenceDistant = "fhb_concrete_distant";
+    std::string thickmetalDistant = "fhb_metal_distant";
+    std::string armorsteelDistant = "fhb_metal_distant";
+    std::string human = "fhb_body_hit";
+    std::string armor = "fhb_bodyarmor_hit";
+    std::string humanDistant = "fhb_body_distant";
+    std::string armorDistant = "fhb_bodyarmor_distant";
     float humanVolume = 1.0f;
     float armorVolume = 1.0f;
     // All armor/flesh hit sounds get this extra impact multiplier. They also bypass camera attenuation so enemy
@@ -76,12 +84,25 @@ struct SoundSettings {
     // are lowered so the armor/flesh hit sound remains audible.
     float postHumanMaterialVolume = 0.25f;
     std::string ricochet = "fhb_ricochet";
-    std::string nearMiss; // legacy fallback only; the two radius-selected groups below are used by default
-    std::string nearMissSupersonic = "fhb_near_miss_supersonic";
-    std::string nearMissBullet = "fhb_near_miss_bullet";
+    std::string nearMiss; // legacy fallback only
+    std::string nearMissWhiz = "fhb_near_miss_whiz";
+    std::string nearMissCrack = "fhb_near_miss_crack";
     float nearMissRadius = 1.2f;
     float nearMissVolume = 0.9f;
     int nearMissDelayMs = 10;
+    // Events farther than this from the nearest living friendly prefer the category's _distant group when it exists.
+    float distantSoundDistance = 8.0f;
+    // Reserved sound groups (configured and loaded, but not called by any gameplay event yet).
+    std::string glass = "fhb_glass_hit";
+    std::string glassDistant = "fhb_glass_distant";
+    std::string heavybulletGen = "fhb_heavybullet_gen";
+    std::string heavybulletGenDistant = "fhb_heavybullet_gen_distant";
+    std::string helRic = "fhb_hel_ric";
+    std::string plastic = "fhb_plastic_hit";
+    std::string plasticDistant = "fhb_plastic_distant";
+    std::string soil = "fhb_soil_hit";
+    std::string soilDistant = "fhb_soil_distant";
+    std::string water = "fhb_water_hit";
     // Only play FHB sounds when the event point is within this distance of a living player-side GOODGUY. 0 disables.
     float friendlyRange = 15.0f;
     // Volume is full within this distance of the nearest living friendly, then fades smoothly to zero at friendlyRange.
@@ -1057,6 +1078,44 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.human = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor")) {
                 out->sounds.armor = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_distant")) {
+                out->sounds.wallDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "wood_distant")) {
+                out->sounds.woodDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "metal_distant")) {
+                out->sounds.metalDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "fence_distant")) {
+                out->sounds.fenceDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "thickmetal_distant") ||
+                       Settings::EqualsIgnoreCase(key.c_str(), "thick_metal_distant")) {
+                out->sounds.thickmetalDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "armorsteel_distant") ||
+                       Settings::EqualsIgnoreCase(key.c_str(), "armor_steel_distant")) {
+                out->sounds.armorsteelDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "human_distant")) {
+                out->sounds.humanDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_distant")) {
+                out->sounds.armorDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "glass")) {
+                out->sounds.glass = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "glass_distant")) {
+                out->sounds.glassDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "heavybullet_gen")) {
+                out->sounds.heavybulletGen = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "heavybullet_gen_distant")) {
+                out->sounds.heavybulletGenDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "hel_ric")) {
+                out->sounds.helRic = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "plastic")) {
+                out->sounds.plastic = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "plastic_distant")) {
+                out->sounds.plasticDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "soil")) {
+                out->sounds.soil = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "soil_distant")) {
+                out->sounds.soilDistant = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "water")) {
+                out->sounds.water = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "human_volume")) {
                 out->sounds.humanVolume = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.humanVolume < 0.0f) out->sounds.humanVolume = 0.0f;
@@ -1095,10 +1154,10 @@ inline bool Parse(const std::string& text, Settings* out)
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss") ||
                        Settings::EqualsIgnoreCase(key.c_str(), "whiz")) {
                 out->sounds.nearMiss = value;
-            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_supersonic")) {
-                out->sounds.nearMissSupersonic = value;
-            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_bullet")) {
-                out->sounds.nearMissBullet = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_whiz")) {
+                out->sounds.nearMissWhiz = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack")) {
+                out->sounds.nearMissCrack = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_radius")) {
                 out->sounds.nearMissRadius = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.nearMissRadius < 0.1f) out->sounds.nearMissRadius = 0.1f;
@@ -1111,6 +1170,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.nearMissDelayMs = static_cast<int>(strtol(value.c_str(), nullptr, 10));
                 if (out->sounds.nearMissDelayMs < 0) out->sounds.nearMissDelayMs = 0;
                 if (out->sounds.nearMissDelayMs > 250) out->sounds.nearMissDelayMs = 250;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "distant_sound_distance")) {
+                out->sounds.distantSoundDistance = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.distantSoundDistance < 0.0f) out->sounds.distantSoundDistance = 0.0f;
+                if (out->sounds.distantSoundDistance > 200.0f) out->sounds.distantSoundDistance = 200.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_range")) {
                 out->sounds.friendlyRange = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.friendlyRange < 0.0f) out->sounds.friendlyRange = 0.0f;

@@ -1,27 +1,185 @@
 <Sounds>
-	<Sound ID="fhb_armor_hit" channel="game" preload="true">
-		<Path name="data/sounds/sfx/fhb/fhb_armor_hit_01.wav"/>
+	<Sound ID="fhb_body_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_body_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_body_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_body_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_body_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_body_hit_05.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_body_hit_06.wav"/>
 	</Sound>
 
-	<Sound ID="fhb_flesh_hit" channel="game" preload="true">
-		<Path name="data/sounds/sfx/fhb/fhb_flesh_hit_01.wav"/>
+	<Sound ID="fhb_body_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_body_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_body_distant_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_body_distant_03.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_bodyarmor_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_bodyarmor_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_bodyarmor_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_bodyarmor_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_bodyarmor_hit_04.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_bodyarmor_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_bodyarmor_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_bodyarmor_distant_02.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss_whiz" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_whiz_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_whiz_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_whiz_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_whiz_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_whiz_05.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_whiz_06.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss_crack" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_04.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_concrete_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_hit_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_concrete_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_distant_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_distant_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_distant_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_concrete_distant_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_metal_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_metal_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_hit_05.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_hit_06.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_metal_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_metal_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_distant_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_distant_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_distant_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_distant_05.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_metal_distant_06.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_wood_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_wood_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_wood_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_wood_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_wood_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_wood_hit_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_wood_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_wood_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_wood_distant_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_wood_distant_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_wood_distant_04.wav"/>
 	</Sound>
 
 	<Sound ID="fhb_ricochet" channel="game" preload="true">
 		<Path name="data/sounds/sfx/fhb/fhb_ricochet_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_05.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_06.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_07.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_08.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_09.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_10.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_11.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_ricochet_12.wav"/>
 	</Sound>
 
-	<Sound ID="fhb_near_miss_supersonic" channel="game" preload="true">
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_01.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_02.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_03.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_04.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_supersonic_05.wav"/>
+	<Sound ID="fhb_glass_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_glass_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_glass_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_glass_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_glass_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_glass_hit_05.wav"/>
 	</Sound>
 
-	<Sound ID="fhb_near_miss_bullet" channel="game" preload="true">
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_bullet_01.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_bullet_02.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_bullet_03.wav"/>
+	<Sound ID="fhb_glass_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_glass_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_glass_distant_02.wav"/>
 	</Sound>
+
+	<Sound ID="fhb_heavybullet_gen" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_heavybullet_gen_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_distant_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_distant_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_distant_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_heavybullet_gen_distant_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_hel_ric" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_05.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_06.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_07.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_hel_ric_08.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_plastic_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_plastic_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_plastic_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_plastic_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_plastic_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_plastic_hit_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_plastic_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_plastic_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_plastic_distant_02.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_soil_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_soil_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_soil_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_soil_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_soil_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_soil_hit_05.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_soil_distant" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_soil_distant_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_soil_distant_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_soil_distant_03.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_water_hit" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_water_hit_01.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_water_hit_02.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_water_hit_03.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_water_hit_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_water_hit_05.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_water_hit_06.wav"/>
+	</Sound>
+
 </Sounds>
