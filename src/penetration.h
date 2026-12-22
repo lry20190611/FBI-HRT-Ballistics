@@ -547,6 +547,35 @@ inline float FriendlyRangeGain(const g::Vec3& position)
     return gain;
 }
 
+// Hit feedback keeps its punch farther out: full within hitFadeStart, then smoothstep to zero at friendlyRange.
+inline float HitRangeGain(const g::Vec3& position)
+{
+    if (!g_config) {
+        return 1.0f;
+    }
+    const cfg::SoundSettings& s = g_config->sounds;
+    const float range = s.friendlyRange;
+    if (!(range > 0.0f)) {
+        return 1.0f;
+    }
+    const float distance = NearestFriendlyDistance(position);
+    if (distance < 0.0f || distance <= s.hitFadeStart) {
+        return 1.0f;
+    }
+    if (distance >= range) {
+        return 0.0f;
+    }
+    float start = s.hitFadeStart;
+    if (start < 0.0f) start = 0.0f;
+    if (start > range) start = range;
+    if (!(range > start)) {
+        return 1.0f;
+    }
+    const float t = (distance - start) / (range - start);
+    const float smooth = t * t * (3.0f - 2.0f * t);
+    return 1.0f - smooth;
+}
+
 inline float MaterialVolumeAt(const g::Vec3& position)
 {
     if (!g_config) {
@@ -572,13 +601,13 @@ inline float MaterialVolumeAt(const g::Vec3& position)
 inline uint32_t NextRandom();
 
 inline void PlaySoundEvent(const std::string& configured, const g::Vec3& position, float volume = 1.0f,
-                           bool randomChoice = false, bool ignoreCamera = false)
+                           bool randomChoice = false, bool ignoreCamera = false, float rangeGainOverride = -1.0f)
 {
     if (!g_config || !g_config->sounds.enabled || configured.empty()) {
         return;
     }
     // Beyond friendly_range this reaches zero smoothly; the playback request is still issued with gain zero.
-    volume *= FriendlyRangeGain(position);
+    volume *= rangeGainOverride >= 0.0f ? rangeGainOverride : FriendlyRangeGain(position);
     if (randomChoice) {
         std::vector<std::string> tokens;
         size_t start = 0;
@@ -643,17 +672,16 @@ inline void PlayMaterialSound(int material, const g::Vec3& position, bool afterH
     }
 }
 
-inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position, bool selfHit = false)
+inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position)
 {
     if (!g_config || !g_config->sounds.enabled) {
         return;
     }
     const cfg::SoundSettings& s = g_config->sounds;
     float volume = armourBlocked ? s.armorVolume : s.humanVolume;
-    if (selfHit) {
-        volume *= std::fmax(0.0f, std::fmin(2.0f, s.selfHitVolume));
-    }
-    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, volume, false, selfHit);
+    volume *= std::fmax(0.0f, std::fmin(2.0f, s.hitVolume));
+    // Hit feedback is exempt from camera attenuation and uses the later hit-specific range fade.
+    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, volume, false, true, HitRangeGain(position));
 }
 
 inline bool TraceHasHumanBefore(const Trace& trace, int before)
@@ -5017,7 +5045,7 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                                    result ? (result->limb ? 1 : 0) : -1);
                     }
                 }
-                PlayHumanSound(armorBlocked, point, selfHit);
+                PlayHumanSound(armorBlocked, point);
             }
         }
     }

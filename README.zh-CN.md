@@ -64,7 +64,7 @@
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `armor_volume=1.0`、`human_volume=1.0`：身体护甲格挡声和肉体命中声的独立音量倍率。命中声从真实客户端伤害结果触发（护甲挡住 / 穿透 / 无甲肉体命中），而不是只依赖穿透轨迹。
-- `self_hit_volume=1.25`：玩家方 `GOODGUY` 被命中时的额外音量倍率。自己/队友被命中不受相机衰减（仍受友军距离衰减），避免枪声和其它命中声盖住自己中弹的反馈。
+- `hit_volume=1.25`：所有护甲/肉体命中声（敌我双方）的额外音量倍率。命中声不受相机衰减，并使用 `hit_fade_start=8.0`（距离最近存活友军 8 米内满音量，到 `friendly_range=15` 平滑归零），比普通声音的 3 米开始衰减更晚，保持中距离打击感。
 - `post_human_material_volume=0.25`：同一发子弹先穿过人体、再命中墙/木/金属等材质时，后续材质声乘以该值压低，避免墙后命中声盖住人体命中声。
 - `material_volume=0.9`：材料命中声的基础音量。
 - `camera_attenuation=1`、`camera_inner_ratio=0.20`、`camera_outer_ratio=1.0`、`camera_min_volume=0.10`：当前画面中心附近保持全音量，向视野边缘平滑衰减到 0.10 的下限。视野取自当前 `Camera` 的视锥，所以相机平移和缩放都会影响响度。

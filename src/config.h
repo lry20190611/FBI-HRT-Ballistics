@@ -62,9 +62,11 @@ struct SoundSettings {
     std::string armor = "fhb_armor_hit";
     float humanVolume = 1.0f;
     float armorVolume = 1.0f;
-    // Player-side GOODGUY hits get a dedicated louder, camera-attenuation-independent cue so gunfire and other
-    // impacts do not mask the fact that a squad member was hit.
-    float selfHitVolume = 1.25f;
+    // All armor/flesh hit sounds get this extra impact multiplier. They also bypass camera attenuation so enemy
+    // hits keep their punch when the camera is panned or zoomed away.
+    float hitVolume = 1.25f;
+    // Hit sounds start fading later than other sounds to preserve their impact at combat range; still zero at friendlyRange.
+    float hitFadeStart = 8.0f;
     // Material impacts (wall/wood/metal/...) that happen after the same bullet has already crossed a human body
     // are lowered so the armor/flesh hit sound remains audible.
     float postHumanMaterialVolume = 0.25f;
@@ -1026,10 +1028,15 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.armorVolume = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.armorVolume < 0.0f) out->sounds.armorVolume = 0.0f;
                 if (out->sounds.armorVolume > 2.0f) out->sounds.armorVolume = 2.0f;
-            } else if (Settings::EqualsIgnoreCase(key.c_str(), "self_hit_volume")) {
-                out->sounds.selfHitVolume = static_cast<float>(strtod(value.c_str(), nullptr));
-                if (out->sounds.selfHitVolume < 0.0f) out->sounds.selfHitVolume = 0.0f;
-                if (out->sounds.selfHitVolume > 2.0f) out->sounds.selfHitVolume = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "hit_volume") ||
+                       Settings::EqualsIgnoreCase(key.c_str(), "self_hit_volume")) {
+                out->sounds.hitVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.hitVolume < 0.0f) out->sounds.hitVolume = 0.0f;
+                if (out->sounds.hitVolume > 2.0f) out->sounds.hitVolume = 2.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "hit_fade_start")) {
+                out->sounds.hitFadeStart = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.hitFadeStart < 0.0f) out->sounds.hitFadeStart = 0.0f;
+                if (out->sounds.hitFadeStart > 200.0f) out->sounds.hitFadeStart = 200.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "post_human_material_volume")) {
                 out->sounds.postHumanMaterialVolume = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.postHumanMaterialVolume < 0.0f) out->sounds.postHumanMaterialVolume = 0.0f;
