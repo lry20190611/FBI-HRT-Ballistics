@@ -73,7 +73,7 @@ struct SoundSettings {
     bool nearMissRandom = true;
     // Material-impact volume: full at materialFullDistance (nearest living friendly), fading to materialMinVolume
     // over materialFadeDistance metres. materialVolume is the overall starting volume (1.0 = game default).
-    float materialVolume = 1.0f;
+    float materialVolume = 0.9f;
     float materialFullDistance = 3.0f;
     float materialFadeDistance = 0.0f; // camera/zoom gain is the primary distance fade in the combined mode
     float materialMinVolume = 0.15f;
