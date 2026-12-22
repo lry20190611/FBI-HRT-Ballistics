@@ -4369,6 +4369,12 @@ inline bool ShieldZeroDamage(void* target, void* damage)
         if (!hit.at || now - hit.at > 500) {
             continue;
         }
+        // A shield carrier's own outgoing bullet starts at the carrier and can pass close to a previous
+        // incoming-hit shield point. Never let that record zero the carrier's own shot against someone else.
+        Shot* shooter = Current();
+        if (shooter && hit.carrier && shooter->owner == hit.carrier) {
+            continue;
+        }
         if (target == hit.carrier) {
             Shot::ShieldLayer* layer = ShieldLayerFor(Current(), target);
             if (layer && !layer->penetrated) {
