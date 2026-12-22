@@ -43,6 +43,18 @@ bool g_uiFriendlyHvt = true;
 float g_uiFriendlyDistance = 1.0f;
 bool g_uiSoundEnabled = true;
 int g_uiFriendlyRange = 15;
+float g_uiFriendlyFadeStart = 3.0f;
+float g_uiHitVolume = 1.25f;
+float g_uiHitFadeStart = 8.0f;
+float g_uiEnemyHitRange = 30.0f;
+float g_uiEnemyHitFadeStart = 12.0f;
+float g_uiArmorVolume = 1.0f;
+float g_uiHumanVolume = 1.0f;
+float g_uiPostHumanMaterialVolume = 0.25f;
+float g_uiMaterialVolume = 0.9f;
+float g_uiCameraMinVolume = 0.10f;
+bool g_uiCameraAttenuation = true;
+float g_uiNearMissRadius = 1.2f;
 bool g_uiAiCover = true;
 int g_uiAiChance = 50;
 int g_uiAiDelay = 500;
@@ -74,6 +86,27 @@ int BulletDamageChoiceFromValue(float value)
     return best;
 }
 
+void SyncSoundUiFromSettings()
+{
+    const cfg::SoundSettings& s = g_settings.sounds;
+    g_uiSoundEnabled = s.enabled;
+    g_uiFriendlyRange = static_cast<int>(std::round(s.friendlyRange));
+    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
+    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    g_uiFriendlyFadeStart = s.friendlyFadeStart;
+    g_uiHitVolume = s.hitVolume;
+    g_uiHitFadeStart = s.hitFadeStart;
+    g_uiEnemyHitRange = s.enemyHitRange;
+    g_uiEnemyHitFadeStart = s.enemyHitFadeStart;
+    g_uiArmorVolume = s.armorVolume;
+    g_uiHumanVolume = s.humanVolume;
+    g_uiPostHumanMaterialVolume = s.postHumanMaterialVolume;
+    g_uiMaterialVolume = s.materialVolume;
+    g_uiCameraMinVolume = s.cameraMinVolume;
+    g_uiCameraAttenuation = s.cameraAttenuation;
+    g_uiNearMissRadius = s.nearMissRadius;
+}
+
 void SaveOptions(const DK2ML_Option*, void*)
 {
     g_settings.enabled = g_uiEnabled;
@@ -94,6 +127,32 @@ void SaveOptions(const DK2ML_Option*, void*)
     if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
     g_settings.sounds.enabled = g_uiSoundEnabled;
     g_settings.sounds.friendlyRange = static_cast<float>(g_uiFriendlyRange);
+    {
+        const float friendlyRange = g_settings.sounds.friendlyRange;
+        g_uiFriendlyFadeStart = std::fmax(0.0f, std::fmin(friendlyRange, g_uiFriendlyFadeStart));
+        g_uiHitFadeStart = std::fmax(0.0f, std::fmin(friendlyRange, g_uiHitFadeStart));
+        g_uiHitVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiHitVolume));
+        g_uiEnemyHitRange = std::fmax(1.0f, std::fmin(200.0f, g_uiEnemyHitRange));
+        g_uiEnemyHitFadeStart = std::fmax(0.0f, std::fmin(g_uiEnemyHitRange, g_uiEnemyHitFadeStart));
+        g_uiArmorVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiArmorVolume));
+        g_uiHumanVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiHumanVolume));
+        g_uiPostHumanMaterialVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiPostHumanMaterialVolume));
+        g_uiMaterialVolume = std::fmax(0.0f, std::fmin(2.0f, g_uiMaterialVolume));
+        g_uiCameraMinVolume = std::fmax(0.0f, std::fmin(1.0f, g_uiCameraMinVolume));
+        g_uiNearMissRadius = std::fmax(0.1f, std::fmin(10.0f, g_uiNearMissRadius));
+        g_settings.sounds.friendlyFadeStart = g_uiFriendlyFadeStart;
+        g_settings.sounds.hitVolume = g_uiHitVolume;
+        g_settings.sounds.hitFadeStart = g_uiHitFadeStart;
+        g_settings.sounds.enemyHitRange = g_uiEnemyHitRange;
+        g_settings.sounds.enemyHitFadeStart = g_uiEnemyHitFadeStart;
+        g_settings.sounds.armorVolume = g_uiArmorVolume;
+        g_settings.sounds.humanVolume = g_uiHumanVolume;
+        g_settings.sounds.postHumanMaterialVolume = g_uiPostHumanMaterialVolume;
+        g_settings.sounds.materialVolume = g_uiMaterialVolume;
+        g_settings.sounds.cameraMinVolume = g_uiCameraMinVolume;
+        g_settings.sounds.cameraAttenuation = g_uiCameraAttenuation;
+        g_settings.sounds.nearMissRadius = g_uiNearMissRadius;
+    }
     if (g_uiAiChance < 0) g_uiAiChance = 0;
     if (g_uiAiChance > 100) g_uiAiChance = 100;
     if (g_uiAiDelay < 200) g_uiAiDelay = 200;
@@ -170,6 +229,30 @@ void SaveOptions(const DK2ML_Option*, void*)
     WritePrivateProfileStringW(L"sounds", L"enabled", g_uiSoundEnabled ? L"1" : L"0", g_configFile.c_str());
     swprintf_s(aiValue, L"%d", g_uiFriendlyRange);
     WritePrivateProfileStringW(L"sounds", L"friendly_range", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.friendlyFadeStart);
+    WritePrivateProfileStringW(L"sounds", L"friendly_fade_start", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.hitVolume);
+    WritePrivateProfileStringW(L"sounds", L"hit_volume", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.hitFadeStart);
+    WritePrivateProfileStringW(L"sounds", L"hit_fade_start", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.enemyHitRange);
+    WritePrivateProfileStringW(L"sounds", L"enemy_hit_range", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.enemyHitFadeStart);
+    WritePrivateProfileStringW(L"sounds", L"enemy_hit_fade_start", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.armorVolume);
+    WritePrivateProfileStringW(L"sounds", L"armor_volume", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.humanVolume);
+    WritePrivateProfileStringW(L"sounds", L"human_volume", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.postHumanMaterialVolume);
+    WritePrivateProfileStringW(L"sounds", L"post_human_material_volume", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.materialVolume);
+    WritePrivateProfileStringW(L"sounds", L"material_volume", aiValue, g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.cameraMinVolume);
+    WritePrivateProfileStringW(L"sounds", L"camera_min_volume", aiValue, g_configFile.c_str());
+    WritePrivateProfileStringW(L"sounds", L"camera_attenuation", g_settings.sounds.cameraAttenuation ? L"1" : L"0",
+                               g_configFile.c_str());
+    swprintf_s(aiValue, L"%.3f", g_settings.sounds.nearMissRadius);
+    WritePrivateProfileStringW(L"sounds", L"near_miss_radius", aiValue, g_configFile.c_str());
 }
 
 void OpenSettingsFolder(const DK2ML_Option*, void*)
@@ -389,10 +472,7 @@ void ReloadArmorSettingsIfChanged()
     const bool wasEnabled = g_settings.armorEnabled;
     cfg::CopyArmorSettings(parsed, &g_settings);
     cfg::CopySoundSettings(parsed, &g_settings);
-    g_uiSoundEnabled = g_settings.sounds.enabled;
-    g_uiFriendlyRange = static_cast<int>(std::round(g_settings.sounds.friendlyRange));
-    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
-    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    SyncSoundUiFromSettings();
     if (!g_settings.armorEnabled) {
         pen::ResetArmorTransientState();
     }
@@ -516,13 +596,66 @@ void AddOptions()
     soundRange.structSize = sizeof(DK2ML_Option);
     soundRange.type = DK2ML_OPTION_INT;
     soundRange.label = "Friendly hearing range (m)";
-    soundRange.tooltip = "Play FHB sounds only within this distance of a living friendly trooper (7-50 m)";
+    soundRange.tooltip = "Normal FHB sound range from a living friendly trooper (7-50 m); enemy hit feedback has its own range and fade start below";
     soundRange.value = &g_uiFriendlyRange;
     soundRange.min = 7.0f;
     soundRange.max = 50.0f;
     soundRange.format = "%d m";
     soundRange.onChange = SaveOptions;
     AddOption(soundRange);
+
+    auto addSoundFloat = [](const char* label, const char* tooltip, float* value, float low, float high,
+                            const char* format) {
+        DK2ML_Option option{};
+        option.structSize = sizeof(DK2ML_Option);
+        option.type = DK2ML_OPTION_FLOAT;
+        option.label = label;
+        option.tooltip = tooltip;
+        option.value = value;
+        option.min = low;
+        option.max = high;
+        option.format = format;
+        option.onChange = SaveOptions;
+        AddOption(option);
+    };
+    addSoundFloat("Friendly fade start (m)",
+                  "Normal FHB sounds start fading at this distance from the nearest living friendly (default 3 m)",
+                  &g_uiFriendlyFadeStart, 0.0f, 50.0f, "%.1f m");
+    addSoundFloat("Enemy hit range (m)",
+                  "Enemy armor/flesh hit feedback fades to zero at this distance from the nearest living friendly (default 30 m)",
+                  &g_uiEnemyHitRange, 1.0f, 100.0f, "%.1f m");
+    addSoundFloat("Enemy hit fade start (m)",
+                  "Enemy hit feedback stays at full volume until this distance, then fades to zero at Enemy hit range (default 12 m)",
+                  &g_uiEnemyHitFadeStart, 0.0f, 100.0f, "%.1f m");
+    addSoundFloat("Hit sound volume (x)",
+                  "Impact volume multiplier for all friendly and enemy armor/flesh hit sounds (default 1.25x)",
+                  &g_uiHitVolume, 0.0f, 2.0f, "%.2fx");
+    addSoundFloat("Friendly hit fade start (m)",
+                  "Friendly/squad hit feedback stays at full volume until this distance, then fades to zero at Friendly hearing range (default 8 m)",
+                  &g_uiHitFadeStart, 0.0f, 50.0f, "%.1f m");
+    addSoundFloat("Armor hit volume (x)", "Volume multiplier for body-armor block hit sounds (default 1.00x)",
+                  &g_uiArmorVolume, 0.0f, 2.0f, "%.2fx");
+    addSoundFloat("Flesh hit volume (x)", "Volume multiplier for flesh hit sounds (default 1.00x)",
+                  &g_uiHumanVolume, 0.0f, 2.0f, "%.2fx");
+    addSoundFloat("Post-human material volume (x)",
+                  "Volume multiplier for wall/object impacts after the same bullet already crossed a human body (default 0.25x)",
+                  &g_uiPostHumanMaterialVolume, 0.0f, 1.0f, "%.2fx");
+    addSoundFloat("Material impact volume (x)", "Base volume multiplier for wall/wood/metal impacts (default 0.90x)",
+                  &g_uiMaterialVolume, 0.0f, 2.0f, "%.2fx");
+    addSoundFloat("Near-miss radius (m)", "How close a bullet path must pass a friendly to trigger the whiz (default 1.2 m)",
+                  &g_uiNearMissRadius, 0.1f, 10.0f, "%.1f m");
+
+    DK2ML_Option cameraAttenuation{};
+    cameraAttenuation.structSize = sizeof(DK2ML_Option);
+    cameraAttenuation.type = DK2ML_OPTION_BOOL;
+    cameraAttenuation.label = "Camera volume attenuation";
+    cameraAttenuation.tooltip = "Lower non-hit sounds toward the edges of the camera view; hit feedback ignores camera gain";
+    cameraAttenuation.value = &g_uiCameraAttenuation;
+    cameraAttenuation.onChange = SaveOptions;
+    AddOption(cameraAttenuation);
+    addSoundFloat("Camera volume floor (x)",
+                  "Lowest camera-attenuation multiplier for normal sounds; hit sounds ignore camera attenuation (default 0.10x)",
+                  &g_uiCameraMinVolume, 0.0f, 1.0f, "%.2fx");
 
     DK2ML_Option aiHeader{};
     aiHeader.structSize = sizeof(DK2ML_Option);
@@ -1004,10 +1137,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     g_uiFriendlyCivilians = g_settings.friendlyFireCivilians;
     g_uiFriendlyHvt = g_settings.friendlyFireHvt;
     g_uiFriendlyDistance = g_settings.friendlyMinDistance;
-    g_uiSoundEnabled = g_settings.sounds.enabled;
-    g_uiFriendlyRange = static_cast<int>(std::round(g_settings.sounds.friendlyRange));
-    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
-    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    SyncSoundUiFromSettings();
     g_uiAiCover = g_settings.aiCoverReaction;
     g_uiAiChance = g_settings.aiCoverChance;
     g_uiAiDelay = g_settings.aiCoverDelayMs;

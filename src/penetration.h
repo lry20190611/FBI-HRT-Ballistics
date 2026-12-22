@@ -547,25 +547,26 @@ inline float FriendlyRangeGain(const g::Vec3& position)
     return gain;
 }
 
-// Hit feedback keeps its punch farther out: full within hitFadeStart, then smoothstep to zero at friendlyRange.
-inline float HitRangeGain(const g::Vec3& position)
+// Hit feedback keeps its punch farther out. Enemy hits use their own wider range (default 30 m).
+inline float HitRangeGain(const g::Vec3& position, bool enemyHit = false)
 {
     if (!g_config) {
         return 1.0f;
     }
     const cfg::SoundSettings& s = g_config->sounds;
-    const float range = s.friendlyRange;
+    const float range = enemyHit ? s.enemyHitRange : s.friendlyRange;
     if (!(range > 0.0f)) {
         return 1.0f;
     }
     const float distance = NearestFriendlyDistance(position);
-    if (distance < 0.0f || distance <= s.hitFadeStart) {
+    const float hitStart = enemyHit ? s.enemyHitFadeStart : s.hitFadeStart;
+    if (distance < 0.0f || distance <= hitStart) {
         return 1.0f;
     }
     if (distance >= range) {
         return 0.0f;
     }
-    float start = s.hitFadeStart;
+    float start = hitStart;
     if (start < 0.0f) start = 0.0f;
     if (start > range) start = range;
     if (!(range > start)) {
@@ -672,7 +673,7 @@ inline void PlayMaterialSound(int material, const g::Vec3& position, bool afterH
     }
 }
 
-inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position)
+inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position, bool enemyHit = false)
 {
     if (!g_config || !g_config->sounds.enabled) {
         return;
@@ -681,7 +682,8 @@ inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position)
     float volume = armourBlocked ? s.armorVolume : s.humanVolume;
     volume *= std::fmax(0.0f, std::fmin(2.0f, s.hitVolume));
     // Hit feedback is exempt from camera attenuation and uses the later hit-specific range fade.
-    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, volume, false, true, HitRangeGain(position));
+    PlaySoundEvent(armourBlocked ? s.armor : s.human, position, volume, false, true,
+                   HitRangeGain(position, enemyHit));
 }
 
 inline bool TraceHasHumanBefore(const Trace& trace, int before)
@@ -5045,7 +5047,7 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                                    result ? (result->limb ? 1 : 0) : -1);
                     }
                 }
-                PlayHumanSound(armorBlocked, point);
+                PlayHumanSound(armorBlocked, point, !selfHit);
             }
         }
     }

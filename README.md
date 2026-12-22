@@ -64,13 +64,16 @@ Other defaults:
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
-- `hit_volume=1.25` — extra impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain and uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=15`) instead of the normal 3 m fade start, so hits keep their punch at combat range.
+- `hit_volume=1.25` — extra impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=15`).
+- `enemy_hit_range=30.0`, `enemy_hit_fade_start=12.0` — enemy armor/flesh hit feedback has its own wider hearing range: full volume within 12 m of the nearest living friendly, then smoothstep to zero at 30 m. It is independent of the normal 15 m sound range.
 - `post_human_material_volume=0.25` — material sounds (wall/wood/metal etc.) that belong to a shot which already crossed a human body are multiplied by this value, so the earlier armour/flesh hit cue is not masked by the wall behind it.
 - `material_volume=0.9` — base volume of material impacts.
 - `camera_attenuation=1`, `camera_inner_ratio=0.20`, `camera_outer_ratio=1.0`, `camera_min_volume=0.10` — volume is full near the center of the current camera view and fades smoothly toward the visible frame edge (floor 0.10). The view comes from the active `Camera` frustum, so panning and zooming both affect loudness.
 - `friendly_fade_start=3.0` — distance from the nearest living friendly at which the friendly-distance fade begins. Volume stays at 100%, then falls smoothly (smoothstep) to zero at `friendly_range=15`. Outside the range the playback request is still issued with volume zero instead of being skipped. With `material_fade_distance=0` the old material-only friendly fade is disabled to avoid a third attenuation layer.
 - FHB sound effects play through `SoundManager::Play` immediately, so simultaneous sounds overlap instead of queuing.
 - Attenuation reaches zero at `friendly_range` from the nearest living player-side `GOODGUY`; beyond it sounds are played at volume zero rather than skipped.
+
+The Modloader options screen exposes these sound controls: friendly hearing range, friendly fade start, enemy hit range, enemy hit fade start, hit sound volume, friendly hit fade start, armor hit volume, flesh hit volume, post-human material volume, material impact volume, near-miss radius, camera attenuation and camera volume floor.
 
 The bundled WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
 
