@@ -3488,8 +3488,8 @@ inline void Apply(Trace& trace, int* count)
                            g_config->ricochetAngleMax, ricochetRoll, normalLength);
             }
             if (bounces) {
-                // A ricochet kicks up a burst of sparks instead of the single impact puff: three entries spread along
-                // the surface tangent at the hit point, always with the metal effect.
+                // A ricochet kicks up one metal spark burst instead of the single impact puff. The Hit_Metal template
+                // already contains multiple sparks, so only one PushFx call is needed here.
                 // Ricochet sparks stay metallic for every penetrable material; glass never reaches this branch
                 // because it is forced to pass through, and PushFx itself also rejects MAT_GLASS.
                 const int sparkFx = cfg::MAT_METAL;
@@ -3511,24 +3511,8 @@ inline void Apply(Trace& trace, int* count)
                 const g::Vec3 fxDir = hasReflected ? ricochetDir : g::Vec3{nx, ny, nz};
                 const g::Vec3 fxBase{point.x + fxDir.x * 0.015f, point.y + fxDir.y * 0.015f,
                                      point.z + fxDir.z * 0.015f};
-                g::Vec3 tangent{n.y * d.z - n.z * d.y, n.z * d.x - n.x * d.z, n.x * d.y - n.y * d.x};
-                const float tangentLength =
-                    std::sqrt(tangent.x * tangent.x + tangent.y * tangent.y + tangent.z * tangent.z);
                 PushFx(sparkFx, fxBase, fxDir);
                 PlaySoundEvent(g_config->sounds.ricochet, point);
-                if (tangentLength > 0.0001f) {
-                    tangent.x /= tangentLength;
-                    tangent.y /= tangentLength;
-                    tangent.z /= tangentLength;
-                    PushFx(sparkFx,
-                           g::Vec3{fxBase.x + tangent.x * 0.07f, fxBase.y + tangent.y * 0.07f,
-                                   fxBase.z + tangent.z * 0.07f},
-                           fxDir);
-                    PushFx(sparkFx,
-                           g::Vec3{fxBase.x - tangent.x * 0.07f, fxBase.y - tangent.y * 0.07f,
-                                   fxBase.z - tangent.z * 0.07f},
-                           fxDir);
-                }
                 // Real ricochet: continue along the reflected direction as our own ray and deal damage there.
                 if (g_config->ricochetDamage && hasReflected) {
                     g::Vec3 bounced = JitterRicochetDirection(ricochetDir, g::Vec3{nx, ny, nz});
