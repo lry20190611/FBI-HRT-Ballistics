@@ -3563,7 +3563,13 @@ inline void Apply(Trace& trace, int* count)
                 }
                 // Ricochet sparks are oriented by the hit surface normal. The reflected direction is only used for
                 // continuing the simulated ricochet ray, not for rotating the spark burst.
-                PushFx(sparkFx, point, g::Vec3{nx, ny, nz});
+                // Use the outward-facing normal on the shooter's side; a raw trace normal can point into the wall and
+                // push the Hit_Metal emitters behind the surface where they appear to vanish.
+                g::Vec3 sparkNormal{nx, ny, nz};
+                if (dot > 0.0f) {
+                    sparkNormal = g::Vec3{-nx, -ny, -nz};
+                }
+                PushFx(sparkFx, point, sparkNormal);
                 PlaySoundEvent(g_config->sounds.ricochet, point);
                 // Real ricochet: continue along the reflected direction as our own ray and deal damage there.
                 if (g_config->ricochetDamage && hasReflected) {
