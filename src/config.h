@@ -97,7 +97,9 @@ struct SoundSettings {
     // Supersonic near miss: the crack is queued after this delay, then its whiz follows after the gap below.
     int nearMissCrackDelayMs = 10;
     int nearMissCrackGapMs = 10;
-    float nearMissCrackVolume = 1.5f;
+    float nearMissCrackVolume = 1.2f;
+    // Crack is enabled only when the ammo's audibleSoundRadius reaches this many metres; below it only whiz plays.
+    float nearMissCrackMinAudibleRadius = 10.0f;
     // Events farther than this from the nearest living friendly prefer the category's _distant group when it exists.
     float distantSoundDistance = 8.0f;
     // Reserved sound groups (configured and loaded, but not called by any gameplay event yet).
@@ -1198,6 +1200,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.nearMissCrackVolume = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.nearMissCrackVolume < 0.0f) out->sounds.nearMissCrackVolume = 0.0f;
                 if (out->sounds.nearMissCrackVolume > 3.0f) out->sounds.nearMissCrackVolume = 3.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_min_audible_radius")) {
+                out->sounds.nearMissCrackMinAudibleRadius = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.nearMissCrackMinAudibleRadius < 0.0f) out->sounds.nearMissCrackMinAudibleRadius = 0.0f;
+                if (out->sounds.nearMissCrackMinAudibleRadius > 200.0f) out->sounds.nearMissCrackMinAudibleRadius = 200.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "distant_sound_distance")) {
                 out->sounds.distantSoundDistance = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.distantSoundDistance < 0.0f) out->sounds.distantSoundDistance = 0.0f;

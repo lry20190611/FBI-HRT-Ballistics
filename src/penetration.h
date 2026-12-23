@@ -2585,14 +2585,13 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         !g::Human_humanType.Resolved() || !g::Entity_health.Resolved()) {
         return;
     }
-    // Every near miss plays the whiz group. For audibleSoundRadius >= 15 the crack is played first (immediately),
-    // while the whiz goes through the near-miss delay queue, so the crack lands one frame earlier. Unknown ammo
-    // behaves as a subsonic bullet and gets only the whiz.
+    // Every near miss plays the whiz group. When audibleSoundRadius reaches the configured crack threshold (10 m),
+    // the class-specific crack is queued 10 ms ahead of the whiz. Unknown ammo gets only the whiz.
     const char* ammoName = shot->ammo ? g::AmmoName(shot->ammo) : nullptr;
     const EquipmentSound* ammoSound = EquipmentSoundFor(ammoName);
     const float audibleRadius = ammoSound ? ammoSound->normal : -1.0f;
-    const bool supersonic = audibleRadius >= 15.0f;
     const cfg::SoundSettings& soundSettings = g_config->sounds;
+    const bool crackEnabled = audibleRadius >= soundSettings.nearMissCrackMinAudibleRadius;
     const std::string& whizSound =
         soundSettings.nearMissWhiz.empty() ? soundSettings.nearMiss : soundSettings.nearMissWhiz;
     const char* caliberName = nullptr;
@@ -2614,7 +2613,7 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
             : (soundSettings.nearMissCrack.empty() ? soundSettings.nearMiss : soundSettings.nearMissCrack);
     const int crackDelayMs = soundSettings.nearMissCrackDelayMs;
     const int whizDelayMs =
-        supersonic ? crackDelayMs + soundSettings.nearMissCrackGapMs : soundSettings.nearMissDelayMs;
+        crackEnabled ? crackDelayMs + soundSettings.nearMissCrackGapMs : soundSettings.nearMissDelayMs;
     const float crackVolume =
         soundSettings.nearMissVolume * std::max(0.0f, std::min(3.0f, soundSettings.nearMissCrackVolume));
     if (whizSound.empty()) {
@@ -2705,7 +2704,7 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         }
         // Whiz feedback is tied to a nearby friendly, so it ignores camera gain; near_miss_volume still lowers it
         // below the old 1.0 level so it does not mask gunfire.
-        if (supersonic && !crackSound.empty()) {
+        if (crackEnabled && !crackSound.empty()) {
             QueueNearMissSound(crackSound, p, crackVolume, soundSettings.nearMissRandom, crackDelayMs);
         }
         QueueNearMissSound(whizSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, whizDelayMs);
@@ -2714,11 +2713,12 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
             static std::atomic<long> playedLogs{0};
             if (playedLogs.fetch_add(1) < 12) {
                 g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m, audibleSoundRadius=%.1f, "
-                           "caliber=%s, crackClass=%s, whiz=%s, crack=%s, crackDelay=%dms, "
-                           "crackVolume=%.2fx, whizDelay=%dms)",
+                           "caliber=%s, crackClass=%s, whiz=%s, crack=%s, crackMinAudibleRadius=%.1f, "
+                           "crackDelay=%dms, crackVolume=%.2fx, whizDelay=%dms)",
                            name ? name : "?", std::sqrt(distance2), radius, audibleRadius,
                            caliberName ? caliberName : "?", SonicCrackClassLabel(crackClass), whizSound.c_str(),
-                           supersonic ? crackSound.c_str() : "off", crackDelayMs, crackVolume, whizDelayMs);
+                           crackEnabled ? crackSound.c_str() : "off", soundSettings.nearMissCrackMinAudibleRadius,
+                           crackDelayMs, crackVolume, whizDelayMs);
             }
         }
         ++played;
