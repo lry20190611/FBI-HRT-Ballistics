@@ -1137,7 +1137,7 @@ inline void SpawnPendingFx()
         return;
     }
     void* renderer = g::g_pRenderer.Resolved() ? *g::g_pRenderer : nullptr;
-    if (tracerCount > 0 && renderer && g::SpawnTracers.Resolved()) {
+        if (tracerCount > 0 && renderer && g_config->ricochetTracer && g::SpawnTracers.Resolved()) {
         for (int i = 0; i < tracerCount; ++i) {
             const TracerRequest& tracer = g_tracers[i];
             if (tracer.templ) {
@@ -3525,7 +3525,7 @@ inline void Apply(Trace& trace, int* count)
                                 bounceTrace.shot = shot;
                                 found = DetectEnemyVipPath(bounceTrace, found, true);
                             }
-                            if (shot->tracerTemplate) {
+                            if (shot->tracerTemplate && g_config->ricochetTracer) {
                                 g::Vec3 tracerEnd{params.origin.x + bounced.x * params.distance,
                                                   params.origin.y + bounced.y * params.distance,
                                                   params.origin.z + bounced.z * params.distance};
@@ -3664,7 +3664,7 @@ inline void Apply(Trace& trace, int* count)
                             bounceTrace.shot = shot;
                             found = DetectEnemyVipPath(bounceTrace, found, true);
                         }
-                        if (shot->tracerTemplate) {
+                        if (shot->tracerTemplate && g_config->ricochetTracer) {
                             g::Vec3 tracerEnd{params.origin.x + bounced.x * params.distance,
                                               params.origin.y + bounced.y * params.distance,
                                               params.origin.z + bounced.z * params.distance};

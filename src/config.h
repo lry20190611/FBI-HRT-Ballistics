@@ -187,6 +187,7 @@ struct Settings {
     int maxThicknessCm = 100;
     // Ricochet switch. The angle range below spans the chance from 0% to 100%.
     bool ricochet = true;
+    bool ricochetTracer = true;
     // Angle from the surface normal at which ricochet chance starts (0%) and ends (100%).
     int ricochetAngle = 45;
     int ricochetAngleMax = 85;
@@ -658,7 +659,7 @@ inline bool IsLimitsSetting(const std::string& key)
     static const char* const keys[] = {
         "max_obstacles", "max_thickness_cm", "ricochet", "ricochet_angle", "ricochet_damage",
         "ricochet_damage_base", "ricochet_damage_fraction", "ricochet_penetration_fraction",
-        "ricochet_angle_max", "ricochet_material_wall", "ricochet_material_wood", "ricochet_material_metal",
+        "ricochet_angle_max", "ricochet_tracer", "ricochet_material_wall", "ricochet_material_wood", "ricochet_material_metal",
         "ricochet_material_fence", "ricochet_material_thickmetal", "ricochet_material_armorsteel",
         "ricochet_material_human", "ricochet_material_plastic", "ricochet_material_soil", "ricochet_material_glass",
         "ricochet_crit_chance", "ricochet_angle_jitter_deg", "shield_block", "compat_triview",
@@ -827,6 +828,8 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->maxThicknessCm = static_cast<int>(strtol(value.c_str(), nullptr, 10));
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet")) {
                 out->ricochet = value != "0";
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_tracer")) {
+                out->ricochetTracer = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_angle")) {
                 out->ricochetAngle = static_cast<int>(strtol(value.c_str(), nullptr, 10));
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_angle_max")) {

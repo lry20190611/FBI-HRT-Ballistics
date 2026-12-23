@@ -37,6 +37,7 @@ bool g_armorConfigTimeValid = false;
 FILETIME g_armorConfigTime{};
 bool g_uiDebug = false;
 bool g_uiRicochet = true;
+bool g_uiRicochetTracer = true;
 bool g_uiFriendlyFire = false;
 bool g_uiFriendlyCivilians = true;
 bool g_uiFriendlyHvt = true;
@@ -121,6 +122,7 @@ void SaveOptions(const DK2ML_Option*, void*)
     g_settings.bulletDamageMultiplier = kBulletDamageValues[g_uiBulletDamageChoice];
     g_settings.debug = g_uiDebug;
     g_settings.ricochet = g_uiRicochet;
+    g_settings.ricochetTracer = g_uiRicochetTracer;
     g_settings.friendlyFire = g_uiFriendlyFire;
     g_settings.friendlyFireCivilians = g_uiFriendlyCivilians;
     g_settings.friendlyFireHvt = g_uiFriendlyHvt;
@@ -208,6 +210,8 @@ void SaveOptions(const DK2ML_Option*, void*)
     }
     WritePrivateProfileStringW(L"general", L"debug", g_uiDebug ? L"1" : L"0", g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"ricochet", g_uiRicochet ? L"1" : L"0", g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"ricochet_tracer", g_uiRicochetTracer ? L"1" : L"0",
+                               g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"friendly_fire", g_uiFriendlyFire ? L"1" : L"0",
                                g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"friendly_fire_civilians", g_uiFriendlyCivilians ? L"1" : L"0",
@@ -551,6 +555,15 @@ void AddOptions()
     ricochet.value = &g_uiRicochet;
     ricochet.onChange = SaveOptions;
     AddOption(ricochet);
+
+    DK2ML_Option ricochetTracer{};
+    ricochetTracer.structSize = sizeof(DK2ML_Option);
+    ricochetTracer.type = DK2ML_OPTION_BOOL;
+    ricochetTracer.label = "Show ricochet tracer";
+    ricochetTracer.tooltip = "Draw the source weapon's native tracer along the reflected bullet path";
+    ricochetTracer.value = &g_uiRicochetTracer;
+    ricochetTracer.onChange = SaveOptions;
+    AddOption(ricochetTracer);
 
     DK2ML_Option friendlyHeader{};
     friendlyHeader.structSize = sizeof(DK2ML_Option);
@@ -1190,6 +1203,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     g_uiBulletDamageChoice = BulletDamageChoiceFromValue(g_settings.bulletDamageMultiplier);
     g_uiDebug = g_settings.debug;
     g_uiRicochet = g_settings.ricochet;
+    g_uiRicochetTracer = g_settings.ricochetTracer;
     g_uiFriendlyFire = g_settings.friendlyFire;
     g_uiFriendlyCivilians = g_settings.friendlyFireCivilians;
     g_uiFriendlyHvt = g_settings.friendlyFireHvt;
