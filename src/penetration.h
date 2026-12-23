@@ -3620,7 +3620,8 @@ inline void Apply(Trace& trace, int* count)
             }
         }
         if (chance <= 0) {
-            // The original hit remains in the trace, so the native impact effect is already shown at this point.
+            // Keep the mod's single-burst entry effect in addition to the native center hit particles.
+            PushBlockedImpactFx(shot, trace, index, material);
             PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance is 0 for this caliber");
             break;
@@ -3628,7 +3629,8 @@ inline void Apply(Trace& trace, int* count)
         g_checks.fetch_add(1);
         if (chance < 100 && RollPercent() >= chance) {
             Debug("blocked by %s (stage %d, %d%%)", name ? name : "?", depth + 1, chance);
-            // The original hit remains in the trace, so the native impact effect is already shown at this point.
+            // Keep the mod's single-burst entry effect in addition to the native center hit particles.
+            PushBlockedImpactFx(shot, trace, index, material);
             PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance roll failed");
             *count = index + 1; // nothing behind the surface is reachable any more
@@ -3651,7 +3653,10 @@ inline void Apply(Trace& trace, int* count)
             entryNormal.y = -entryNormal.y;
             entryNormal.z = -entryNormal.z;
         }
-    // Native impact particles already cover the entry face. Only the synthetic exit needs an extra burst.
+    // Mod entry dust uses the single-emitter template; native impact particles still provide the center burst.
+    PushFx(material, g::Vec3{entryPoint.x + entryNormal.x * 0.015f, entryPoint.y + entryNormal.y * 0.015f,
+                             entryPoint.z + entryNormal.z * 0.015f},
+           g::Vec3{-direction.x, -direction.y, -direction.z}, true);
         PushFx(material, g::Vec3{exit.x + direction.x * 0.025f, exit.y + direction.y * 0.025f,
                                  exit.z + direction.z * 0.025f},
                direction);
