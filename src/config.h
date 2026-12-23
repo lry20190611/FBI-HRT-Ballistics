@@ -97,7 +97,7 @@ struct SoundSettings {
     // Supersonic near miss: the crack is queued after this delay, then its whiz follows after the gap below.
     int nearMissCrackDelayMs = 10;
     int nearMissCrackGapMs = 10;
-    float nearMissCrackVolume = 1.2f;
+    float nearMissCrackVolume = 1.0f;
     // Crack is enabled only when the ammo's audibleSoundRadius reaches this many metres; below it only whiz plays.
     float nearMissCrackMinAudibleRadius = 10.0f;
     // Events farther than this from the nearest living friendly prefer the category's _distant group when it exists.
