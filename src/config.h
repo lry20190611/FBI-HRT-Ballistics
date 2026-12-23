@@ -104,7 +104,7 @@ struct SoundSettings {
     std::string soilDistant = "fhb_soil_distant";
     std::string water = "fhb_water_hit";
     // Only play FHB sounds when the event point is within this distance of a living player-side GOODGUY. 0 disables.
-    float friendlyRange = 15.0f;
+    float friendlyRange = 50.0f;
     // Volume is full within this distance of the nearest living friendly, then fades smoothly to zero at friendlyRange.
     float friendlyFadeStart = 3.0f;
     // Near-miss whiz is triggered only by a bullet passing close to a living GOODGUY unless this is disabled.
@@ -1176,8 +1176,8 @@ inline bool Parse(const std::string& text, Settings* out)
                 if (out->sounds.distantSoundDistance > 200.0f) out->sounds.distantSoundDistance = 200.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_range")) {
                 out->sounds.friendlyRange = static_cast<float>(strtod(value.c_str(), nullptr));
-                if (out->sounds.friendlyRange < 0.0f) out->sounds.friendlyRange = 0.0f;
-                if (out->sounds.friendlyRange > 200.0f) out->sounds.friendlyRange = 200.0f;
+                if (out->sounds.friendlyRange < 30.0f) out->sounds.friendlyRange = 30.0f;
+                if (out->sounds.friendlyRange > 150.0f) out->sounds.friendlyRange = 150.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_fade_start")) {
                 out->sounds.friendlyFadeStart = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.friendlyFadeStart < 0.0f) out->sounds.friendlyFadeStart = 0.0f;

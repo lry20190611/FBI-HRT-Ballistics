@@ -42,7 +42,7 @@ bool g_uiFriendlyCivilians = true;
 bool g_uiFriendlyHvt = true;
 float g_uiFriendlyDistance = 1.0f;
 bool g_uiSoundEnabled = true;
-int g_uiFriendlyRange = 15;
+int g_uiFriendlyRange = 50;
 float g_uiFriendlyFadeStart = 3.0f;
 float g_uiHitVolume = 1.0f;
 float g_uiHitFadeStart = 8.0f;
@@ -94,8 +94,8 @@ void SyncSoundUiFromSettings()
     const cfg::SoundSettings& s = g_settings.sounds;
     g_uiSoundEnabled = s.enabled;
     g_uiFriendlyRange = static_cast<int>(std::round(s.friendlyRange));
-    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
-    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    if (g_uiFriendlyRange < 30) g_uiFriendlyRange = 30;
+    if (g_uiFriendlyRange > 150) g_uiFriendlyRange = 150;
     g_uiFriendlyFadeStart = s.friendlyFadeStart;
     g_uiHitVolume = s.hitVolume;
     g_uiHitFadeStart = s.hitFadeStart;
@@ -129,8 +129,8 @@ void SaveOptions(const DK2ML_Option*, void*)
         g_uiFriendlyDistance = 0.0f;
     }
     g_settings.friendlyMinDistance = g_uiFriendlyDistance;
-    if (g_uiFriendlyRange < 7) g_uiFriendlyRange = 7;
-    if (g_uiFriendlyRange > 50) g_uiFriendlyRange = 50;
+    if (g_uiFriendlyRange < 30) g_uiFriendlyRange = 30;
+    if (g_uiFriendlyRange > 150) g_uiFriendlyRange = 150;
     g_settings.sounds.enabled = g_uiSoundEnabled;
     g_settings.sounds.friendlyRange = static_cast<float>(g_uiFriendlyRange);
     {
@@ -616,10 +616,10 @@ void AddOptions()
     soundRange.structSize = sizeof(DK2ML_Option);
     soundRange.type = DK2ML_OPTION_INT;
     soundRange.label = "Friendly hearing range (m)";
-    soundRange.tooltip = "Normal FHB sound range from a living friendly trooper (7-50 m); enemy hit feedback has its own range and fade start below";
+    soundRange.tooltip = "Normal FHB sound range from a living friendly trooper (30-150 m, default 50 m); enemy hit feedback has its own range and fade start below";
     soundRange.value = &g_uiFriendlyRange;
-    soundRange.min = 7.0f;
-    soundRange.max = 50.0f;
+    soundRange.min = 30.0f;
+    soundRange.max = 150.0f;
     soundRange.format = "%d m";
     soundRange.onChange = SaveOptions;
     AddOption(soundRange);

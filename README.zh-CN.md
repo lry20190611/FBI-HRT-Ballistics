@@ -42,7 +42,7 @@
 的 `[sounds]` 段。游戏内 **Sound** 设置区提供：
 
 - **Enable FHB sound effects**：FHB 音效总开关，写回 `[sounds] enabled=1/0`。
-- **Friendly hearing range (m)**：友军听觉范围，**7–50 米，默认 15 米**，写回 `[sounds] friendly_range`。
+- **Friendly hearing range (m)**：友军听觉范围，**30–150 米，默认 50 米**，写回 `[sounds] friendly_range`。
 
 ### 默认事件映射
 
@@ -69,7 +69,7 @@
 - `distant_sound_distance=8.0`：距最近存活友军超过该距离时，有 `_distant` 组的类别会使用远距离素材；设为0关闭。全部 yx 素材已加载；glass、heavybullet_gen、hel_ric、plastic、soil、water 已在配置/XML 预留但尚未被玩法事件调用。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `armor_volume=1.0`、`human_volume=1.0`：身体护甲格挡声和肉体命中声的独立音量倍率。命中声从真实客户端伤害结果触发（护甲挡住 / 穿透 / 无甲肉体命中），而不是只依赖穿透轨迹。
-- `hit_volume=1.0`：所有护甲/肉体命中声（敌我双方）的音量倍率。命中声不受相机衰减。友方/队友命中使用 `hit_fade_start=8.0`（距离最近存活友军 8 米内满音量，到 `friendly_range=15` 平滑归零）。
+- `hit_volume=1.0`：所有护甲/肉体命中声（敌我双方）的音量倍率。命中声不受相机衰减。友方/队友命中使用 `hit_fade_start=8.0`（距离最近存活友军 8 米内满音量，到 `friendly_range=50` 平滑归零）。
 - `hit_sound_delay_ms=25`：命中提示声会先入队，延迟这么短的时间再播放，让枪声先响起、避免枪声盖住命中声；设为 0 关闭延迟。
 - `ricochet_damage_fraction=0.5`、`ricochet_penetration_fraction=0.5`：跳弹直接命中造成50%伤害，并使用该发子弹有效穿甲的50%。跳弹命中人体现在走正常的护甲/伤害结算（包括友伤），不再使用旧的按护甲等级直接拦截的静态预检查。
 - `ricochet_crit_chance=1.0`：所有跳弹直接命中都有1%暴击率。`ricochet_angle_jitter_deg=2.0`：反射方向绕表面法线随机偏转±2°，避免连续跳弹总是落在完全相同的位置（设为0关闭随机偏转）。
@@ -79,7 +79,7 @@
 - `post_human_material_volume=0.25`：同一发子弹先穿过人体、再命中墙/木/金属等材质时，后续材质声乘以该值压低，避免墙后命中声盖住人体命中声。
 - `material_volume=0.9`：材料命中声的基础音量。
 - `camera_attenuation=1`、`camera_inner_ratio=0.20`、`camera_outer_ratio=1.0`、`camera_min_volume=0.35`：当前画面中心附近保持全音量，向视野边缘平滑衰减到 0.35 的下限。视野取自当前 `Camera` 的视锥，所以相机平移和缩放都会影响响度。
-- `friendly_fade_start=3.0`：距离最近存活友军多少米时开始友军距离衰减。音量先保持 100%，然后平滑（smoothstep）降到 `friendly_range=15` 米时的 0。超出范围后仍发起播放请求，但音量为 0，不直接跳过。`material_fade_distance=0` 会停用旧的仅材料友军距离衰减，避免出现第三层衰减。
+- `friendly_fade_start=3.0`：距离最近存活友军多少米时开始友军距离衰减。音量先保持 100%，然后平滑（smoothstep）降到 `friendly_range=50` 米时的 0。超出范围后仍发起播放请求，但音量为 0，不直接跳过。`material_fade_distance=0` 会停用旧的仅材料友军距离衰减，避免出现第三层衰减。
 - FHB 音效通过 `SoundManager::Play` 立即播放，可叠加而不会排队。
 - 距离最近存活玩家方 `GOODGUY` 到 `friendly_range` 时音量平滑降到 0；超过后仍播放但音量为 0，而不是跳过。
 
