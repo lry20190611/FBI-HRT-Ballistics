@@ -3104,6 +3104,43 @@ inline g::Vec3 JitterRicochetDirection(const g::Vec3& direction, const g::Vec3& 
     return direction;
 }
 
+// Ricochet chance rises linearly from 0% at ricochetAngle to 100% at ricochetAngleMax.
+inline float RicochetChanceForAngle(float angle)
+{
+    if (!g_config) {
+        return 0.0f;
+    }
+    const float start = static_cast<float>(g_config->ricochetAngle);
+    const float end = std::max(start, static_cast<float>(g_config->ricochetAngleMax));
+    if (angle <= start) {
+        return 0.0f;
+    }
+    if (angle >= end) {
+        return 1.0f;
+    }
+    return (angle - start) / (end - start);
+}
+
+inline bool RollRicochetForAngle(float angle, float* chanceOut, float* rollOut)
+{
+    *chanceOut = 0.0f;
+    *rollOut = 0.0f;
+    if (!g_config || !g_config->ricochet) {
+        return false;
+    }
+    const float chance = RicochetChanceForAngle(angle);
+    *chanceOut = chance;
+    if (chance <= 0.0f) {
+        return false;
+    }
+    if (chance >= 1.0f) {
+        return true;
+    }
+    const float roll = static_cast<float>(NextRandom()) / 4294967296.0f;
+    *rollOut = roll;
+    return roll < chance;
+}
+
 // A direct hit by a ricochet uses the configured fraction of the round's damage and armour penetration.
 // It then goes through the normal armour/damage entry, so friendly targets follow the same rules.
 inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g::Vec3& direction,
@@ -3257,7 +3294,15 @@ inline void Apply(Trace& trace, int* count)
                     dotProduct = -dotProduct;
                 }
                 const float bounceAngle = std::acos(dotProduct > 1.0f ? 1.0f : dotProduct) * 57.2957795f;
-                if (g_config->ricochet && bounceAngle > static_cast<float>(g_config->ricochetAngle)) {
+                float bounceChance = 0.0f;
+                float bounceRoll = 0.0f;
+                const bool bounces = RollRicochetForAngle(bounceAngle, &bounceChance, &bounceRoll);
+                if (g_config->debug && g_ricochets.load() < 20) {
+                    g_api->Log("impact angle %.1f deg on prop %s (ricochet %.0f%% over %d-%d deg, roll %.3f)",
+                               bounceAngle, name ? name : "?", bounceChance * 100.0f, g_config->ricochetAngle,
+                               g_config->ricochetAngleMax, bounceRoll);
+                }
+                if (bounces) {
                     const g::Vec3 bPoint = trace.out[index].position;
                     PushFx(cfg::MAT_METAL, bPoint, bn);
                     PlaySoundEvent(g_config->sounds.ricochet, bPoint);
@@ -3312,7 +3357,9 @@ inline void Apply(Trace& trace, int* count)
                         }
                     }
                     if (g_ricochets.fetch_add(1) < 12) {
-                        g_api->Log("ricochet on prop: %s at %.0f deg", name ? name : "?", bounceAngle);
+                        g_api->Log("ricochet on prop: %s at %.1f deg (chance=%.0f%%, roll=%.3f, range=%d-%d)",
+                                   name ? name : "?", bounceAngle, bounceChance * 100.0f, bounceRoll,
+                                   g_config->ricochetAngle, g_config->ricochetAngleMax);
                     }
                     break;
                 }
@@ -3351,11 +3398,15 @@ inline void Apply(Trace& trace, int* count)
             const float facing = dot < 0.0f ? -dot : dot;
             const float angle = std::acos(facing > 1.0f ? 1.0f : facing) * 57.2957795f;
             const bool validNormal = normalLength > 0.0001f;
+            float ricochetChance = 0.0f;
+            float ricochetRoll = 0.0f;
+            const bool bounces = validNormal && RollRicochetForAngle(angle, &ricochetChance, &ricochetRoll);
             if (g_config->debug && g_ricochets.load() < 20) {
-                g_api->Log("impact angle %.0f deg on %s (ricochet above %d, normal %.2f)", angle, name ? name : "?",
-                           g_config->ricochetAngle, normalLength);
+                g_api->Log("impact angle %.1f deg on %s (ricochet %.0f%% over %d-%d deg, roll %.3f, normal %.2f)",
+                           angle, name ? name : "?", ricochetChance * 100.0f, g_config->ricochetAngle,
+                           g_config->ricochetAngleMax, ricochetRoll, normalLength);
             }
-            if (g_config->ricochet && validNormal && angle > static_cast<float>(g_config->ricochetAngle)) {
+            if (bounces) {
                 // A ricochet kicks up a burst of sparks instead of the single impact puff: three entries spread along
                 // the surface tangent at the hit point, always with the metal effect.
                 const int sparkFx = cfg::MAT_METAL;
@@ -3432,7 +3483,9 @@ inline void Apply(Trace& trace, int* count)
                 }
                 ++shot->obstacles;
                 if (g_ricochets.fetch_add(1) < 12) {
-                    g_api->Log("ricochet: %s at %.0f deg (limit %d)", name ? name : "?", angle, g_config->ricochetAngle);
+                    g_api->Log("ricochet: %s at %.1f deg (chance=%.0f%%, roll=%.3f, range=%d-%d)",
+                               name ? name : "?", angle, ricochetChance * 100.0f, ricochetRoll,
+                               g_config->ricochetAngle, g_config->ricochetAngleMax);
                 }
                 TraceReport(trace, *count, "ricochet: too steep an angle");
                 break;

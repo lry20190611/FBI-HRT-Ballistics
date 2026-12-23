@@ -178,10 +178,11 @@ struct Settings {
     // How deep the trace may be moved past the entry point to get out of the surface it just hit, in centimetres.
     // A thicker collision box (thick walls, grazing angles) needs a larger value.
     int maxThicknessCm = 100;
-    // A hit too close to grazing is deflected instead of pierced: the surface's normal and the shot direction differ
-    // by more than this many degrees.
+    // Ricochet switch. The angle range below spans the chance from 0% to 100%.
     bool ricochet = true;
-    int ricochetAngle = 75;
+    // Angle from the surface normal at which ricochet chance starts (0%) and ends (100%).
+    int ricochetAngle = 45;
+    int ricochetAngleMax = 60;
     // A ricochet can continue as our own reflected ray and deal real damage along the bounce.
     bool ricochetDamage = true;
     int ricochetDamageBase = 20;
@@ -618,6 +619,7 @@ inline bool IsLimitsSetting(const std::string& key)
     static const char* const keys[] = {
         "max_obstacles", "max_thickness_cm", "ricochet", "ricochet_angle", "ricochet_damage",
         "ricochet_damage_base", "ricochet_damage_fraction", "ricochet_penetration_fraction",
+        "ricochet_angle_max",
         "ricochet_crit_chance", "ricochet_angle_jitter_deg", "shield_block", "compat_triview",
         "compat_wallpen", "ai_cover_reaction", "ai_cover_chance", "ai_cover_delay_ms", "ai_cover_range",
         "ai_target_memory_ms", "ai_max_layers", "ai_suppress_open_air", "ai_door_chance", "ai_door_radius",
@@ -761,6 +763,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->ricochet = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_angle")) {
                 out->ricochetAngle = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_angle_max")) {
+                out->ricochetAngleMax = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->ricochetAngleMax < 0) out->ricochetAngleMax = 0;
+                if (out->ricochetAngleMax > 90) out->ricochetAngleMax = 90;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_damage")) {
                 out->ricochetDamage = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_damage_base")) {
