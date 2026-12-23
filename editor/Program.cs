@@ -1634,47 +1634,39 @@ namespace WallPenEditor
             TableLayoutPanel grid = new TableLayoutPanel();
             grid.Dock = DockStyle.Fill;
             grid.AutoScroll = true;
-            grid.Padding = new Padding(16, 16, 16, 70);
-            grid.ColumnCount = 2;
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
+            grid.Padding = new Padding(16, 16, 16, 8);
+            grid.ColumnCount = 4;
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 15));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 15));
 
             _enabled.Text = "Wall penetration enabled";
             _debug.Text = "Write penetration details to dk2ml.log";
             _maxObstacles.Minimum = 1; _maxObstacles.Maximum = 8;
 
-            AddRow(grid, "General", null, true);
-            AddRow(grid, "Enabled", _enabled, false);
-            AddRow(grid, "Debug log", _debug, false);
-            AddRow(grid, "Default maximum obstacles", _maxObstacles, false);
             _humanMode.Minimum = 0;
             _humanMode.Maximum = 2;
-            AddRow(grid, "Human pass-through (0 off / 1 flag / 2 per body)", _humanMode, false);
             _friendlyFire.Text = "Friendly fire hits teammates";
-            AddRow(grid, "Friendly fire", _friendlyFire, false);
             _effects.Text = "Penetration spark and dust effects";
-            AddRow(grid, "Effects", _effects, false);
-            AddRow(grid, "Damage kept: wall (%)", _attenWall, false);
-            AddRow(grid, "Damage kept: wood (%)", _attenWood, false);
-            AddRow(grid, "Damage kept: metal (%)", _attenMetal, false);
-            AddRow(grid, "Damage kept: fence (%)", _attenFence, false);
-            AddRow(grid, "Damage kept: thick metal (%)", _attenThickMetal, false);
-            AddRow(grid, "Damage kept: armor steel (%)", _attenArmorSteel, false);
-            AddRow(grid, "Damage kept: human (%)", _attenHuman, false);
-            AddRow(grid, "Damage kept: plastic (%)", _attenPlastic, false);
-            AddRow(grid, "Damage kept: soil (%)", _attenSoil, false);
-            AddRow(grid, "Damage kept: glass (%)", _attenGlass, false);
-            AddRow(grid, "Penetration attenuation", null, true);
-            AddRow(grid, "Penetration kept: wall (%)", _penAttenWall, false);
-            AddRow(grid, "Penetration kept: wood (%)", _penAttenWood, false);
-            AddRow(grid, "Penetration kept: metal (%)", _penAttenMetal, false);
-            AddRow(grid, "Penetration kept: fence (%)", _penAttenFence, false);
-            AddRow(grid, "Penetration kept: thick metal (%)", _penAttenThickMetal, false);
-            AddRow(grid, "Penetration kept: armor steel (%)", _penAttenArmorSteel, false);
-            AddRow(grid, "Penetration kept: human (%)", _penAttenHuman, false);
-            AddRow(grid, "Penetration kept: plastic (%)", _penAttenPlastic, false);
-            AddRow(grid, "Penetration kept: soil (%)", _penAttenSoil, false);
-            AddRow(grid, "Penetration kept: glass (%)", _penAttenGlass, false);
+
+            AddHeaderRow(grid, "General");
+            AddPairRow(grid, "Enabled", _enabled, "Debug log", _debug);
+            AddPairRow(grid, "Default maximum obstacles", _maxObstacles,
+                       "Human pass-through (0 off / 1 flag / 2 per body)", _humanMode);
+            AddPairRow(grid, "Friendly fire", _friendlyFire, "Effects", _effects);
+            AddHeaderRow(grid, "Damage kept");
+            AddPairRow(grid, "wall (%)", _attenWall, "wood (%)", _attenWood);
+            AddPairRow(grid, "metal (%)", _attenMetal, "fence (%)", _attenFence);
+            AddPairRow(grid, "thick metal (%)", _attenThickMetal, "armor steel (%)", _attenArmorSteel);
+            AddPairRow(grid, "human (%)", _attenHuman, "plastic (%)", _attenPlastic);
+            AddPairRow(grid, "soil (%)", _attenSoil, "glass (%)", _attenGlass);
+            AddHeaderRow(grid, "Penetration attenuation");
+            AddPairRow(grid, "wall (%)", _penAttenWall, "wood (%)", _penAttenWood);
+            AddPairRow(grid, "metal (%)", _penAttenMetal, "fence (%)", _penAttenFence);
+            AddPairRow(grid, "thick metal (%)", _penAttenThickMetal, "armor steel (%)", _penAttenArmorSteel);
+            AddPairRow(grid, "human (%)", _penAttenHuman, "plastic (%)", _penAttenPlastic);
+            AddPairRow(grid, "soil (%)", _penAttenSoil, "glass (%)", _penAttenGlass);
             // Keep a filler row at the bottom; TableLayoutPanel otherwise stretches the last real row and moves
             // its centred label far below its numeric field.
             grid.RowCount = grid.RowStyles.Count + 1;
@@ -1682,14 +1674,62 @@ namespace WallPenEditor
 
             Label hint = new Label();
             hint.AutoSize = false;
-            hint.Dock = DockStyle.Bottom;
-            hint.Height = 75;
+            hint.Dock = DockStyle.Fill;
+            hint.Padding = new Padding(16, 0, 16, 4);
             hint.Text = "Damage kept / Penetration kept: comma-separated percentages by crossed layer.\r\n" +
                         "Example 75,55,35: first layer keeps 75%, second 55%, third 35%; the last value repeats.\r\n" +
                         "Values are percentages kept; enter up to 8 values per material.";
-            page.Controls.Add(hint);
-            page.Controls.Add(grid);
+            TableLayoutPanel outer = new TableLayoutPanel();
+            outer.Dock = DockStyle.Fill;
+            outer.ColumnCount = 1;
+            outer.RowCount = 2;
+            outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+            outer.Controls.Add(grid, 0, 0);
+            outer.Controls.Add(hint, 0, 1);
+            page.Controls.Add(outer);
             return page;
+        }
+
+        private static void AddHeaderRow(TableLayoutPanel grid, string text)
+        {
+            int row = grid.RowCount;
+            grid.RowCount = row + 1;
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            Label label = new Label();
+            label.Text = text;
+            label.AutoSize = false;
+            label.Dock = DockStyle.Fill;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            label.Font = new Font(label.Font, FontStyle.Bold);
+            grid.Controls.Add(label, 0, row);
+            grid.SetColumnSpan(label, 4);
+        }
+
+        private static void AddPairRow(TableLayoutPanel grid, string leftText, Control leftControl,
+                                       string rightText, Control rightControl)
+        {
+            int row = grid.RowCount;
+            grid.RowCount = row + 1;
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            AddPairCell(grid, leftText, leftControl, 0, row);
+            AddPairCell(grid, rightText, rightControl, 2, row);
+        }
+
+        private static void AddPairCell(TableLayoutPanel grid, string text, Control control, int column, int row)
+        {
+            Label label = new Label();
+            label.Text = text;
+            label.AutoSize = false;
+            label.Dock = DockStyle.Fill;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            grid.Controls.Add(label, column, row);
+            if (control != null)
+            {
+                control.Dock = DockStyle.Fill;
+                control.Margin = new Padding(3);
+                grid.Controls.Add(control, column + 1, row);
+            }
         }
 
         private static void AddRow(TableLayoutPanel grid, string text, Control control, bool header)
