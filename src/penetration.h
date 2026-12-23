@@ -3564,9 +3564,8 @@ inline void Apply(Trace& trace, int* count)
                 // Ricochet sparks follow the reflected outgoing ray; the reference point for the incoming ray is
                 // the muzzle (or the trace origin) used above.
                 const g::Vec3 fxDir = hasReflected ? ricochetDir : g::Vec3{nx, ny, nz};
-                const g::Vec3 fxBase{point.x + fxDir.x * 0.015f, point.y + fxDir.y * 0.015f,
-                                     point.z + fxDir.z * 0.015f};
-                PushFx(sparkFx, fxBase, fxDir);
+                // Keep the ricochet burst centered on the hit point, as it was before the direction fix.
+                PushFx(sparkFx, point, fxDir);
                 PlaySoundEvent(g_config->sounds.ricochet, point);
                 // Real ricochet: continue along the reflected direction as our own ray and deal damage there.
                 if (g_config->ricochetDamage && hasReflected) {
