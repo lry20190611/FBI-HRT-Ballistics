@@ -1076,7 +1076,10 @@ inline void PushFx(int material, const g::Vec3& position, const g::Vec3& directi
         return;
     }
     FxRequest request{};
-    request.kind = material == cfg::MAT_WOOD ? 1 : (material == cfg::MAT_METAL ? 2 : 0);
+    // Thick metal and armor steel share the thin-metal spark effect instead of falling back to Hit_Wall.
+    const bool sparkMetal = material == cfg::MAT_METAL || material == cfg::MAT_THICKMETAL ||
+                            material == cfg::MAT_ARMORSTEEL;
+    request.kind = material == cfg::MAT_WOOD ? 1 : (sparkMetal ? 2 : 0);
     request.position = position;
     if (!Orientation(direction, &request.rotation)) {
         return;
