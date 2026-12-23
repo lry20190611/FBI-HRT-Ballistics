@@ -611,6 +611,26 @@ inline void ParseChances(const std::string& value, Chances* out)
 
 // Reads the file into `out`. A missing file is not an error (the caller ships defaults); returns false only on a
 // syntax error, which is explained in out->error.
+// The shipped template has historically placed these keys under [general], while the parser reads them under
+// [limits]. Accept them in both sections so hand-edited and default files actually take effect.
+inline bool IsLimitsSetting(const std::string& key)
+{
+    static const char* const keys[] = {
+        "max_obstacles", "max_thickness_cm", "ricochet", "ricochet_angle", "ricochet_damage",
+        "ricochet_damage_base", "ricochet_damage_fraction", "ricochet_penetration_fraction",
+        "ricochet_crit_chance", "ricochet_angle_jitter_deg", "shield_block", "compat_triview",
+        "compat_wallpen", "ai_cover_reaction", "ai_cover_chance", "ai_cover_delay_ms", "ai_cover_range",
+        "ai_target_memory_ms", "ai_max_layers", "ai_suppress_open_air", "ai_door_chance", "ai_door_radius",
+        "ai_support_chance", "ai_support_radius",
+    };
+    for (const char* name : keys) {
+        if (Settings::EqualsIgnoreCase(key.c_str(), name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 inline bool Parse(const std::string& text, Settings* out)
 {
     enum Section { NONE, GENERAL, LIMITS, ATTENUATION, PENETRATION_ATTENUATION, AMMO, SURFACES, CALIBER, ARMOR, ARMOR_SOURCE, UI, SOUNDS } section = NONE;
@@ -677,7 +697,8 @@ inline bool Parse(const std::string& text, Settings* out)
         const std::string key = Trim(line.substr(0, equals));
         const std::string value = Trim(line.substr(equals + 1));
 
-        switch (section) {
+        const Section settingSection = section == GENERAL && IsLimitsSetting(key) ? LIMITS : section;
+        switch (settingSection) {
         case GENERAL:
             if (Settings::EqualsIgnoreCase(key.c_str(), "enabled")) {
                 out->enabled = value != "0";

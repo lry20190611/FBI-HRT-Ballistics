@@ -1326,6 +1326,11 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         api->Log("settings screen disabled by penetration.ini (options=0)");
     }
     api->Log("settings: %ls", g_configFile.empty() ? L"(no settings folder)" : g_configFile.c_str());
+    api->Log("ricochet settings: enabled=%d angle=%d damage=%d damage_fraction=%.2f penetration_fraction=%.2f "
+             "crit_chance=%.2f jitter_deg=%.2f",
+             g_settings.ricochet ? 1 : 0, g_settings.ricochetAngle, g_settings.ricochetDamage ? 1 : 0,
+             g_settings.ricochetDamageFraction, g_settings.ricochetPenetrationFraction,
+             g_settings.ricochetCritChance, g_settings.ricochetAngleJitterDeg);
     if (g_settings.debug) {
         // A quick proof that the ammo rules resolve the way the editor shows them.
         const char* probes[] = {"556FMJM855_M4",
