@@ -31,6 +31,7 @@ Chain-link and thin metal fences use metal; garden fences use wall; green hedges
 [*]Ricochet is a real reflected shot: 50% damage, 50% armor penetration, 1% critical chance, and a small random ±2° 2D scatter. Direct ricochet hits use the normal armor/damage path and can hit friendlies.
 [*]Ricochet chance uses the angle from the surface normal: 0% at ≤45°, rising linearly to 100% at ≥85° (the metal reference curve). Per-material percentage-point modifiers: metal/thickmetal/armorsteel 0, wall −5, fence −20, wood −40, plastic −25, soil −60; the result is clamped to 0–100%. Every impact rolls separately, and glass never ricochets.
 [*]Wall breaching is off by default. Wooden doors can be broken after enough hits, except while the native breacher-shotgun action is active.
+[*]AP/JHP and shotgun loads use separate caliber groups; unknown ammo falls back to its template caliber. Limb hits use a configurable damage percentage; unarmored targets use a configurable coverage roll.
 [/list]
 
 [h2]Sound and near misses[/h2]
