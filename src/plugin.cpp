@@ -1319,6 +1319,10 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
                                !g::g_pRenderer.Resolved() || !g::g_pObjectLibrary.Resolved())) {
         api->Log("penetration effects are unavailable in this game build (particle symbols missing)");
     }
+    if (g_settings.effects && g::SpawnParticles.Resolved()) {
+        const bool fxHook = dk2ml::Hook(api, g::SpawnParticles, pen::SpawnFxPre);
+        api->Log("native hit-particle suppression: %s", fxHook ? "on" : "hook failed");
+    }
 
     if (g_settings.options) {
         AddOptions();

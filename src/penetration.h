@@ -1045,6 +1045,7 @@ inline FxRequest g_fx[MAX_FX];
 inline int g_fxCount = 0;
 inline std::atomic<long> g_fxSpawned{0};
 inline std::atomic<long> g_fxMissing{0};
+inline thread_local bool g_ownFxSpawn = false;
 
 inline g::Vec3 Cross(const g::Vec3& a, const g::Vec3& b)
 {
@@ -1168,9 +1169,47 @@ inline void SpawnPendingFx()
         if (!templates[kind]) {
             continue;
         }
+        g_ownFxSpawn = true;
         g::SpawnParticles(renderer, templates[kind], request.position, &request.rotation);
+        g_ownFxSpawn = false;
         g_fxSpawned.fetch_add(1);
     }
+}
+
+// The native bullet impact effect is spawned separately from FHB's single-emitter entry burst. Suppress only native
+// calls to Hit_Wall/Hit_Wood/Hit_Metal; effects created by SpawnPendingFx set g_ownFxSpawn and pass through.
+inline int SpawnFxPre(DK2ML_Regs* regs, void*)
+{
+    if (g_ownFxSpawn || !g_config || !g_config->effects) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (!g::ParticleTemplate.Resolved() || !g::g_pObjectLibrary.Resolved()) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* library = *g::g_pObjectLibrary;
+    if (!library) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    static void* cachedLibrary = nullptr;
+    static void* nativeHit[3] = {nullptr, nullptr, nullptr};
+    static const char* names[3] = {"Hit_Wall", "Hit_Wood", "Hit_Metal"};
+    if (cachedLibrary != library) {
+        cachedLibrary = library;
+        for (int i = 0; i < 3; ++i) {
+            nativeHit[i] = g::ParticleTemplate(library, names[i]);
+        }
+    }
+    void* templ = dk2ml::Arg<void*>(regs, 1);
+    for (int i = 0; i < 3; ++i) {
+        if (templ && templ == nativeHit[i]) {
+            static std::atomic<long> suppressed{0};
+            if (suppressed.fetch_add(1) < 3 && g_api) {
+                g_api->Log("suppressed native hit particles: %s", names[i]);
+            }
+            return DK2ML_SKIP_ORIGINAL;
+        }
+    }
+    return DK2ML_CALL_ORIGINAL;
 }
 
 // Always-on report of the first few bullet hit lists: it answers "why did this shot not cross anything".
