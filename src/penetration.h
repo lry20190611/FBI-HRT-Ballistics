@@ -151,6 +151,7 @@ struct Shot {
     int humanRoll = -1; // -1: no opinion; 0: blocked; 1: the game pierced the first human
     bool passedHumanForSound = false; // earlier ray pass(es) of this shot went through a human body
     void* ammo = nullptr;
+    void* tracerTemplate = nullptr; // source weapon's tracerTemplate resolved to a ParticleSystem_Template
     bool overpenSaved = false;
     unsigned char overpenOld = 0;
     // The shot's own ray: every later bullet query of this shot starts where the first one did.
@@ -1046,6 +1047,14 @@ inline int g_fxCount = 0;
 inline std::atomic<long> g_fxSpawned{0};
 inline std::atomic<long> g_fxMissing{0};
 inline thread_local bool g_ownFxSpawn = false;
+enum { MAX_TRACERS = 64 };
+struct TracerRequest {
+    void* templ;
+    g::Vec3 start;
+    g::Vec3 end;
+};
+inline TracerRequest g_tracers[MAX_TRACERS];
+inline int g_tracerCount = 0;
 
 inline g::Vec3 Cross(const g::Vec3& a, const g::Vec3& b)
 {
@@ -1106,22 +1115,43 @@ inline void PushFx(int material, const g::Vec3& position, const g::Vec3& directi
     g_fx[g_fxCount++] = request;
 }
 
+inline void PushTracer(void* templ, const g::Vec3& start, const g::Vec3& end)
+{
+    if (!templ || g_tracerCount >= MAX_TRACERS) {
+        return;
+    }
+    g_tracers[g_tracerCount++] = TracerRequest{templ, start, end};
+}
+
 // Called from DK2ML_EVENT_FRAME: spawns what the simulation queued, with the game's own hit particles.
 inline void SpawnPendingFx()
 {
-    if (g_fxCount <= 0) {
+    if (g_fxCount <= 0 && g_tracerCount <= 0) {
         return;
     }
     const int count = g_fxCount;
     g_fxCount = 0;
+    const int tracerCount = g_tracerCount;
+    g_tracerCount = 0;
     if (!g_config || !g_config->effects) {
+        return;
+    }
+    void* renderer = g::g_pRenderer.Resolved() ? *g::g_pRenderer : nullptr;
+    if (tracerCount > 0 && renderer && g::SpawnTracers.Resolved()) {
+        for (int i = 0; i < tracerCount; ++i) {
+            const TracerRequest& tracer = g_tracers[i];
+            if (tracer.templ) {
+                g::SpawnTracers(renderer, tracer.templ, tracer.start, tracer.end);
+            }
+        }
+    }
+    if (count <= 0) {
         return;
     }
     if (!g::ParticleTemplate.Resolved() || !g::SpawnParticles.Resolved() || !g::g_pRenderer.Resolved() ||
         !g::g_pObjectLibrary.Resolved()) {
         return;
     }
-    void* renderer = *g::g_pRenderer;
     void* library = *g::g_pObjectLibrary;
     if (!renderer || !library) {
         return;
@@ -3495,6 +3525,18 @@ inline void Apply(Trace& trace, int* count)
                                 bounceTrace.shot = shot;
                                 found = DetectEnemyVipPath(bounceTrace, found, true);
                             }
+                            if (shot->tracerTemplate) {
+                                g::Vec3 tracerEnd{params.origin.x + bounced.x * params.distance,
+                                                  params.origin.y + bounced.y * params.distance,
+                                                  params.origin.z + bounced.z * params.distance};
+                                for (int k = 0; k < found; ++k) {
+                                    if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
+                                        tracerEnd = bounceHits[k].position;
+                                        break;
+                                    }
+                                }
+                                PushTracer(shot->tracerTemplate, bPoint, tracerEnd);
+                            }
                             for (int b = 0; b < found; ++b) {
                                 if (!bounceHits[b].entity) {
                                     continue;
@@ -3621,6 +3663,18 @@ inline void Apply(Trace& trace, int* count)
                             bounceTrace.capacity = MAX_HITS;
                             bounceTrace.shot = shot;
                             found = DetectEnemyVipPath(bounceTrace, found, true);
+                        }
+                        if (shot->tracerTemplate) {
+                            g::Vec3 tracerEnd{params.origin.x + bounced.x * params.distance,
+                                              params.origin.y + bounced.y * params.distance,
+                                              params.origin.z + bounced.z * params.distance};
+                            for (int k = 0; k < found; ++k) {
+                                if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
+                                    tracerEnd = bounceHits[k].position;
+                                    break;
+                                }
+                            }
+                            PushTracer(shot->tracerTemplate, point, tracerEnd);
                         }
                         for (int i = 0; i < found; ++i) {
                             if (!bounceHits[i].entity) {
@@ -4319,6 +4373,33 @@ inline bool IsAiFirearm(void* firearm)
     return g::Human_humanType(owner) == 1; // HUMAN_BADGUY
 }
 
+inline void* ResolveFirearmTracerTemplate(void* firearm, const char** nameOut = nullptr)
+{
+    if (nameOut) {
+        *nameOut = nullptr;
+    }
+    if (!firearm || !g::Equipment_template.Resolved() || !g::EqpFirearmTemplate_tracerName.Resolved() ||
+        !g::g_pObjectLibrary.Resolved() || !g::ParticleTemplate.Resolved()) {
+        return nullptr;
+    }
+    void* tmpl = dk2ml::At<void*>(firearm, g::Equipment_template.Offset());
+    if (!tmpl) {
+        return nullptr;
+    }
+    const char* name = g::EqpFirearmTemplate_tracerName(tmpl);
+    if (nameOut) {
+        *nameOut = name;
+    }
+    if (!name || !*name) {
+        return nullptr;
+    }
+    void* library = *g::g_pObjectLibrary;
+    if (!library) {
+        return nullptr;
+    }
+    return g::ParticleTemplate(library, name);
+}
+
 inline int FirePre(DK2ML_Regs* regs, void*)
 {
     regs->scratch[0] = 0;
@@ -4344,6 +4425,14 @@ inline int FirePre(DK2ML_Regs* regs, void*)
     }
     ResolveShooter(shot, firearm);
     shot->ammo = g::Firearm_ammo(firearm);
+    const char* tracerName = nullptr;
+    shot->tracerTemplate = ResolveFirearmTracerTemplate(firearm, &tracerName);
+    if (shot->tracerTemplate) {
+        static std::atomic<long> tracerLogs{0};
+        if (tracerLogs.fetch_add(1) < 4 && g_api) {
+            g_api->Log("source tracerTemplate: %s", tracerName ? tracerName : "?");
+        }
+    }
     const char* ammoName = g::AmmoName(shot->ammo);
     shot->caliber = g_config->CaliberForAmmo(ammoName);
     if (g_seenFire.fetch_add(1) == 0) {
@@ -5783,6 +5872,7 @@ inline void ResetAllState()
     g_traceDepth = 0;
     g_probing = 0;
     g_fxCount = 0;
+    g_tracerCount = 0;
     g_delayedHitSoundCount = 0;
     g_delayedNearMissSoundCount = 0;
     g_damageCount = 0;

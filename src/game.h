@@ -184,6 +184,9 @@ inline dk2ml::Fn<void*(void* library, const char* name)> ParticleTemplate{
 // which the compiler does for a by-value Vec3 parameter.
 inline dk2ml::Fn<void(void* renderer, void* templ, Vec3 position, const void* rotation)> SpawnParticles{
     "GameRenderer::SpawnParticles", dk2ml::Optional};
+// Native tracer path from a start point to an end point using a ParticleSystem_Template (with <Tracer/> emitters).
+inline dk2ml::Fn<void(void* renderer, void* templ, Vec3 start, Vec3 end)> SpawnTracers{
+    "GameRenderer::SpawnTracers", dk2ml::Optional};
 inline dk2ml::Global<void*> g_pRenderer{"g_pRenderer", dk2ml::Optional};
 inline dk2ml::Global<void*> g_pObjectLibrary{"g_pObjectLibrary", dk2ml::Optional};
 
@@ -252,6 +255,9 @@ inline dk2ml::Field<void*> HashedString_pString{"HashedString", "m_pString"};
 inline dk2ml::Field<uint8_t> EquipmentTemplate_name{"Equipment_Template", "name"};
 inline dk2ml::Field<uint8_t> Firearm_shootsBullets{"Firearm", "m_shootsBullets"};
 inline dk2ml::Field<void*> Firearm_ammo{"Firearm", "m_ammo"};
+// EqpFirearm_Template::bulletTraceEffect is the XML tracerTemplate value: a HashedString whose first field is the name.
+inline dk2ml::Field<const char*> EqpFirearmTemplate_tracerName{
+    "EqpFirearm_Template", "bulletTraceEffect", dk2ml::Optional};
 inline dk2ml::Field<uint8_t> Ammo_overpenetration{"EqpAmmo_Template", "overpenetration"};
 // EqpAmmo_Template::ap and ::damage: EqpAmmo_Template::Range { float dist[2]; float value[2]; }
 inline dk2ml::Field<uint8_t> Ammo_ap{"EqpAmmo_Template", "ap"};
