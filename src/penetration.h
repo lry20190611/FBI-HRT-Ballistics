@@ -3444,8 +3444,8 @@ inline void Apply(Trace& trace, int* count)
                                     break;
                                 }
                                 if (g::IsBlocking(bounceHits[b])) {
-                                    PushFx(cfg::MAT_METAL, bounceHits[b].position,
-                                           g::Vec3{-bounced.x, -bounced.y, -bounced.z});
+                                    // The main trace already displays the original hit. Do not add a second dust burst
+                                    // at the far point where the simulated bounce ray stops.
                                     break;
                                 }
                             }
@@ -3569,8 +3569,8 @@ inline void Apply(Trace& trace, int* count)
                                 break;
                             }
                             if (g::IsBlocking(bounceHits[i])) {
-                                PushFx(bounceMaterial, bounceHits[i].position,
-                                       g::Vec3{-bounced.x, -bounced.y, -bounced.z});
+                                // The main trace already displays the original hit. Do not add a second dust burst
+                                // at the far point where the simulated bounce ray stops.
                                 break;
                             }
                         }
@@ -3620,8 +3620,7 @@ inline void Apply(Trace& trace, int* count)
             }
         }
         if (chance <= 0) {
-            // A blocked hit still shows the impact: the round struck the surface and stopped.
-            PushBlockedImpactFx(shot, trace, index, material);
+            // The original hit remains in the trace, so the native impact effect is already shown at this point.
             PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance is 0 for this caliber");
             break;
@@ -3629,8 +3628,7 @@ inline void Apply(Trace& trace, int* count)
         g_checks.fetch_add(1);
         if (chance < 100 && RollPercent() >= chance) {
             Debug("blocked by %s (stage %d, %d%%)", name ? name : "?", depth + 1, chance);
-            // The round stopped on the surface: play the material's impact so a blocked hit is visible.
-            PushBlockedImpactFx(shot, trace, index, material);
+            // The original hit remains in the trace, so the native impact effect is already shown at this point.
             PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance roll failed");
             *count = index + 1; // nothing behind the surface is reachable any more
@@ -3653,9 +3651,7 @@ inline void Apply(Trace& trace, int* count)
             entryNormal.y = -entryNormal.y;
             entryNormal.z = -entryNormal.z;
         }
-    PushFx(material, g::Vec3{entryPoint.x + entryNormal.x * 0.015f, entryPoint.y + entryNormal.y * 0.015f,
-                             entryPoint.z + entryNormal.z * 0.015f},
-           g::Vec3{-direction.x, -direction.y, -direction.z}, true);
+    // Native impact particles already cover the entry face. Only the synthetic exit needs an extra burst.
         PushFx(material, g::Vec3{exit.x + direction.x * 0.025f, exit.y + direction.y * 0.025f,
                                  exit.z + direction.z * 0.025f},
                direction);
