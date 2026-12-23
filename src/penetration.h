@@ -3252,7 +3252,6 @@ inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g:
     if (g_config->shieldBlocks && g_config->armorEnabled) {
         const int shield = ShieldProtection(hit.entity);
         if (shield >= 0 && bounceAp <= static_cast<float>(shield)) {
-            PushFx(cfg::MAT_HUMAN, hit.position, direction);
             return;
         }
     }
@@ -3288,7 +3287,6 @@ inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g:
     shot->penetrationAttenuation = savedPenetration * penetrationFraction;
     g::TakeDamage(hit.entity, dmg);
     shot->penetrationAttenuation = savedPenetration;
-    PushFx(cfg::MAT_HUMAN, hit.position, direction);
     if (g_api) {
         static std::atomic<long> logs{0};
         if (logs.fetch_add(1) < 16) {
@@ -4889,6 +4887,8 @@ struct PendingArmor {
     int caliber = -1;
     float distance = 0.0f;
     g::Vec3 direction{};
+    g::Vec3 hitPosition{};
+    bool armorBlockedFxQueued = false;
     bool skipLimbFallback = false;
     bool armorPieceSeen = false;
     bool shieldBlunt = false;
@@ -4929,6 +4929,7 @@ inline void RememberArmorContext(void* target, void* damage, Shot* shot, float r
         }
     }
     const g::Vec3 hit = g::Damage_hitPos(damage);
+    p.hitPosition = hit;
     const g::Vec3 from = g::Damage_fromPos(damage);
     if (shot && shot->hasMuzzle) {
         const float dx = hit.x - shot->muzzle.x;
@@ -5350,6 +5351,12 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
     const ArmorPendingComputation result = ComputePendingArmor(call.target, call.helmet);
     if (!result.valid) {
         return;
+    }
+    if (!result.out.penetrated && !g_pendingArmor.armorBlockedFxQueued) {
+        g_pendingArmor.armorBlockedFxQueued = true;
+        // Armour stopped the round: use the wall-style single-burst dust as the non-penetration feedback.
+        PushFx(cfg::MAT_WALL, g_pendingArmor.hitPosition,
+               g::Vec3{-g_pendingArmor.direction.x, -g_pendingArmor.direction.y, -g_pendingArmor.direction.z}, true);
     }
     *call.outDamage = result.out.penetrated ? result.out.finalDamage : result.out.bluntDamage;
     if (call.outCrit) {
