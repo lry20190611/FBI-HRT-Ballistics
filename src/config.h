@@ -188,6 +188,7 @@ struct Settings {
     float ricochetDamageFraction = 0.5f;
     float ricochetPenetrationFraction = 0.5f;
     float ricochetCritChance = 1.0f;
+    // Maximum scatter angle of the ricochet ray in any radial direction (a 2D cone, not a single elevation axis).
     float ricochetAngleJitterDeg = 2.0f;
     // Shield carriers are one entity with their shield: never roll a body pass-through for them, the shield stops the
     // bullet (the game's own shield collision does the rest).

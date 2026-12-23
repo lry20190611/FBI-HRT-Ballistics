@@ -3045,38 +3045,63 @@ inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary = fal
 inline bool IsEnemyVip(void* entity);
 inline bool IsBreacherShotgunAction(void* human);
 
-// Rotate the reflected direction around the surface normal by a small random angle. This changes the scatter
-// direction laterally while keeping the reflection angle relative to the surface unchanged.
+// Scatter the reflected ray inside a small 2D cone around itself. Two perpendicular tangent axes are randomised
+// independently, so the deviation is genuinely 3D (not just an elevation angle from rotating around the wall normal).
 inline g::Vec3 JitterRicochetDirection(const g::Vec3& direction, const g::Vec3& surfaceNormal)
 {
     if (!g_config || !(g_config->ricochetAngleJitterDeg > 0.0f)) {
         return direction;
     }
+    const float dl = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
+    if (!(dl > 0.0001f)) {
+        return direction;
+    }
+    const g::Vec3 d{direction.x / dl, direction.y / dl, direction.z / dl};
     const float nl = std::sqrt(surfaceNormal.x * surfaceNormal.x + surfaceNormal.y * surfaceNormal.y +
                                surfaceNormal.z * surfaceNormal.z);
-    if (!(nl > 0.0001f)) {
+    const g::Vec3 n = nl > 0.0001f
+        ? g::Vec3{surfaceNormal.x / nl, surfaceNormal.y / nl, surfaceNormal.z / nl}
+        : g::Vec3{0.0f, 0.0f, 0.0f};
+    const float away = d.x * n.x + d.y * n.y + d.z * n.z;
+    // A stable tangent basis around the reflected ray; the two scatter axes are perpendicular to the ray.
+    const g::Vec3 helper = std::fabs(d.y) < 0.9f ? g::Vec3{0.0f, 1.0f, 0.0f} : g::Vec3{1.0f, 0.0f, 0.0f};
+    g::Vec3 u{d.y * helper.z - d.z * helper.y, d.z * helper.x - d.x * helper.z, d.x * helper.y - d.y * helper.x};
+    const float ul = std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z);
+    if (!(ul > 0.0001f)) {
         return direction;
     }
-    const g::Vec3 n{surfaceNormal.x / nl, surfaceNormal.y / nl, surfaceNormal.z / nl};
-    const float random01 = static_cast<float>(NextRandom()) / 4294967296.0f;
+    u.x /= ul;
+    u.y /= ul;
+    u.z /= ul;
+    const g::Vec3 v{d.y * u.z - d.z * u.y, d.z * u.x - d.x * u.z, d.x * u.y - d.y * u.x};
     const float jitterDeg = std::max(0.0f, std::min(10.0f, g_config->ricochetAngleJitterDeg));
-    const float angle = (random01 * 2.0f - 1.0f) * jitterDeg * 0.01745329252f;
-    const float c = std::cos(angle);
-    const float s = std::sin(angle);
-    const g::Vec3 cross{n.y * direction.z - n.z * direction.y, n.z * direction.x - n.x * direction.z,
-                        n.x * direction.y - n.y * direction.x};
-    const float dot = n.x * direction.x + n.y * direction.y + n.z * direction.z;
-    g::Vec3 out{direction.x * c + cross.x * s + n.x * dot * (1.0f - c),
-                direction.y * c + cross.y * s + n.y * dot * (1.0f - c),
-                direction.z * c + cross.z * s + n.z * dot * (1.0f - c)};
-    const float len = std::sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
-    if (!(len > 0.0001f)) {
-        return direction;
+    // Reject the rare samples that would cross to the wall side at very shallow angles.
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const float radius = std::sqrt(static_cast<float>(NextRandom()) / 4294967296.0f) * jitterDeg *
+                             0.01745329252f;
+        const float azimuth = static_cast<float>(NextRandom()) / 4294967296.0f * 6.28318530718f;
+        const float ca = std::cos(azimuth);
+        const float sa = std::sin(azimuth);
+        const float cr = std::cos(radius);
+        const float sr = std::sin(radius);
+        g::Vec3 out{d.x * cr + (u.x * ca + v.x * sa) * sr, d.y * cr + (u.y * ca + v.y * sa) * sr,
+                    d.z * cr + (u.z * ca + v.z * sa) * sr};
+        const float len = std::sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
+        if (!(len > 0.0001f)) {
+            continue;
+        }
+        out.x /= len;
+        out.y /= len;
+        out.z /= len;
+        if (nl > 0.0001f) {
+            const float newAway = out.x * n.x + out.y * n.y + out.z * n.z;
+            if ((away > 0.0f && newAway <= 0.0f) || (away < 0.0f && newAway >= 0.0f)) {
+                continue;
+            }
+        }
+        return out;
     }
-    out.x /= len;
-    out.y /= len;
-    out.z /= len;
-    return out;
+    return direction;
 }
 
 // A direct hit by a ricochet uses the configured fraction of the round's damage and armour penetration.
