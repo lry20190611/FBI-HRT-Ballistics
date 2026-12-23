@@ -3564,9 +3564,10 @@ inline void Apply(Trace& trace, int* count)
                 }
                 // Ricochet sparks are oriented by the hit surface normal. The reflected direction is only used for
                 // continuing the simulated ricochet ray, not for rotating the spark burst.
-                // Orient the spark burst along the entry side (reverse incoming direction), the same facing as the
-                // entry dust. The reflected direction is reserved for continuing the ricochet ray.
-                PushFx(sparkFx, point, g::Vec3{-d.x, -d.y, -d.z});
+                // Both directions need feedback: the entry dust below faces the incoming side, while this metal
+                // spark burst faces the reflected outgoing direction.
+                const g::Vec3 bounceFxDir = hasReflected ? ricochetDir : g::Vec3{nx, ny, nz};
+                PushFx(sparkFx, point, bounceFxDir);
                 // Native center hit particles are suppressed, so the ricochet branch also needs the single-burst
                 // entry impact dust before it breaks out of the penetration path.
                 PushBlockedImpactFx(shot, trace, index, material);
