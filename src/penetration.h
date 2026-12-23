@@ -3571,6 +3571,9 @@ inline void Apply(Trace& trace, int* count)
                     sparkNormal = g::Vec3{-nx, -ny, -nz};
                 }
                 PushFx(sparkFx, point, sparkNormal);
+                // Native center hit particles are suppressed, so the ricochet branch also needs the single-burst
+                // entry impact dust before it breaks out of the penetration path.
+                PushBlockedImpactFx(shot, trace, index, material);
                 PlaySoundEvent(g_config->sounds.ricochet, point);
                 // Real ricochet: continue along the reflected direction as our own ray and deal damage there.
                 if (g_config->ricochetDamage && hasReflected) {
