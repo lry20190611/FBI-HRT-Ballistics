@@ -3377,11 +3377,9 @@ inline g::Vec3 ReferenceShotDirection(const Shot* shot, const Trace& trace, cons
     return g::Vec3{dir.x * inv, dir.y * inv, dir.z * inv};
 }
 
-inline void PushBlockedImpactFx(Shot* shot, const Trace& trace, int index, int material)
+inline void PushStoppedImpactFx(const g::Vec3& hitPoint, g::Vec3 normal, const g::Vec3& incoming, int material)
 {
-    g::Vec3 point = trace.out[index].position;
-    g::Vec3 normal = trace.out[index].normal;
-    const g::Vec3 incoming = ReferenceShotDirection(shot, trace, point);
+    g::Vec3 point = hitPoint;
     if (!(incoming.x * incoming.x + incoming.y * incoming.y + incoming.z * incoming.z > 0.5f)) {
         PushFx(material, point, normal, true);
         return;
@@ -3398,6 +3396,12 @@ inline void PushBlockedImpactFx(Shot* shot, const Trace& trace, int index, int m
         point.z += normal.z / nl * 0.015f;
     }
     PushFx(material, point, g::Vec3{-incoming.x, -incoming.y, -incoming.z}, true);
+}
+
+inline void PushBlockedImpactFx(Shot* shot, const Trace& trace, int index, int material)
+{
+    const g::Vec3 point = trace.out[index].position;
+    PushStoppedImpactFx(point, trace.out[index].normal, ReferenceShotDirection(shot, trace, point), material);
 }
 
 inline void Apply(Trace& trace, int* count)
@@ -3580,7 +3584,8 @@ inline void Apply(Trace& trace, int* count)
                                 if (g::IsBlocking(bounceHits[b])) {
                                     // The bounce ray is simulated separately, so this is the only visual feedback at
                                     // the far point where the reflected bullet stops.
-                                    PushFx(cfg::MAT_METAL, bounceHits[b].position, bounceHits[b].normal);
+                                    PushStoppedImpactFx(bounceHits[b].position, bounceHits[b].normal, bounced,
+                                                        cfg::MAT_METAL);
                                     break;
                                 }
                             }
@@ -3722,7 +3727,8 @@ inline void Apply(Trace& trace, int* count)
                             if (g::IsBlocking(bounceHits[i])) {
                                 // The bounce ray is simulated separately, so this is the only visual feedback at the
                                 // far point where the reflected bullet stops.
-                                PushFx(bounceMaterial, bounceHits[i].position, bounceHits[i].normal);
+                                PushStoppedImpactFx(bounceHits[i].position, bounceHits[i].normal, bounced,
+                                                    bounceMaterial);
                                 break;
                             }
                         }
