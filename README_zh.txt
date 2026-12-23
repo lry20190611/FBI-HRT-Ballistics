@@ -3,13 +3,15 @@ FBI HRT Ballistics（FBI HRT 弹道学）—— 子弹穿透 / 伤害衰减 / �
 
 已知问题
 --------
-1. 墙体小破口未启用（break_walls=0），墙保持完整不可破坏。
-2. 引擎弹道线不会跟随跳弹方向（只有火花与真实伤害）。
+1. 墙体破口默认关闭（break_walls=0）。启用后会走游戏 Wall_Server 破坏路径，移除整段墙体，而不是只切出局部小洞。
+2. 可选材质 glass 仍为预留：默认不归类任何物体，不播放命中粒子，也永不跳弹。保留名称 heavybullet_gen、hel_ric、water 同样尚未接线。
+3. 跳弹轨迹使用源武器的 tracerTemplate；源武器没有可见 tracer 模板时，跳弹也不会有可见轨迹。
+4. 回放可能缺少 FHB 额外特效和跳弹轨迹，因为回放只保存游戏指令；原版命中粒子仍然可用。
 
 运行条件
 --------
 1. Door Kickers 2 1.15（game version 115）。
-2. dk2ml Modloader v2.0.2：游戏根目录下要有 dk2ml.dll、dbghelp.dll，
+2. dk2ml Modloader v2.0.3：游戏根目录下要有 dk2ml.dll、dbghelp.dll，
    以及匹配的符号文件（DoorKickers2.pdb 或 dk2ml-symbols-*.dk2sym）。
 
 安装

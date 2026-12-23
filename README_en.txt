@@ -8,11 +8,15 @@ Known issues
 
 ------------
 
-1. Wall breaching is not implemented: walls stay solid (break_walls=0).
+1. Wall breaching is off by default (break_walls=0). When enabled, the game's Wall_Server breaching path removes the whole wall segment rather than cutting only a local hole.
 
-2. The engine tracer does not follow the bounce: a ricochet shows sparks and deals real damage, but the drawn bullet
+2. The optional glass material is reserved: no entity is mapped to it by default, it has no impact particles and it
+   never ricochets. The reserved names heavybullet_gen, hel_ric and water are also not wired.
 
-   line stays straight.
+3. Ricochet tracers follow the source weapon's tracerTemplate; if that weapon has no visible tracer template, the
+   ricochet also has no visible tracer.
+4. Replay playback may omit FHB-added extra effects and ricochet tracers because replays store the game's orders
+   rather than plugin state; native hit particles remain available.
 
 
 
@@ -23,7 +27,7 @@ Requirements
 
 1. Door Kickers 2 1.15 (game version 115).
 
-2. dk2ml Modloader v2.0.2: dk2ml.dll and dbghelp.dll in the game folder, plus the matching symbol file
+2. dk2ml Modloader v2.0.3: dk2ml.dll and dbghelp.dll in the game folder, plus the matching symbol file
 
    (DoorKickers2.pdb or dk2ml-symbols-*.dk2sym).
 

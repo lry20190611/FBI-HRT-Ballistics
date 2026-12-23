@@ -17,7 +17,7 @@
 ## 需求
 
 - Door Kickers 2 **1.15**（游戏版本 115）
-- [dk2ml Modloader](https://github.com/gabrweu/doorkickers-modloader) v2.0.2 或兼容版本：游戏根目录需要 `dk2ml.dll`、`dbghelp.dll` 及匹配的符号文件（`DoorKickers2.pdb` 或 `dk2ml-symbols-*.dk2sym`）。
+- [dk2ml Modloader](https://github.com/gabrweu/doorkickers-modloader) v2.0.3 或兼容版本：游戏根目录需要 `dk2ml.dll`、`dbghelp.dll` 及匹配的符号文件（`DoorKickers2.pdb` 或 `dk2ml-symbols-*.dk2sym`）。
 - 可选编辑器是独立的 `.NET Framework` WinForms 可执行文件，Windows 10/11 无需另外安装运行时。
 
 ## 安装
@@ -117,7 +117,7 @@ install.ps1          准备本地 mods_upload 文件夹
 
 ## 从源码构建
 
-需要 Windows、Visual Studio 2022（使用 C++ 的桌面开发 / MSVC x64）、CMake 3.20+、Ninja 和 dk2ml 头文件。默认的 CMake 路径假定仓库位于 `<DoorKickers2>\mods_upload\<仓库文件夹>`，Modloader 开发模板位于 `<DoorKickers2>\dk2ml-template-for-devs-v2.0.2\dk2ml`。
+需要 Windows、Visual Studio 2022（使用 C++ 的桌面开发 / MSVC x64）、CMake 3.20+、Ninja 和 dk2ml 头文件。默认的 CMake 路径假定仓库位于 `<DoorKickers2>\mods_upload\<仓库文件夹>`，并会自动选择已安装的最新 `<DoorKickers2>\dk2ml-template-for-devs-v*\dk2ml` 开发模板（当前为 v2.0.3）。
 
 ```powershell
 cd "<DoorKickers2>\mods_upload\FBI-HRT-Ballistics"
