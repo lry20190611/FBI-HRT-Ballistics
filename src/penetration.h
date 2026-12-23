@@ -3124,30 +3124,35 @@ inline g::Vec3 JitterRicochetDirection(const g::Vec3& direction, const g::Vec3& 
 }
 
 // Ricochet chance rises linearly from 0% at ricochetAngle to 100% at ricochetAngleMax.
-inline float RicochetChanceForAngle(float angle)
+inline float RicochetChanceForAngle(float angle, int material)
 {
     if (!g_config) {
         return 0.0f;
     }
     const float start = static_cast<float>(g_config->ricochetAngle);
     const float end = std::max(start, static_cast<float>(g_config->ricochetAngleMax));
+    float chance = 0.0f;
     if (angle <= start) {
-        return 0.0f;
+        chance = 0.0f;
+    } else if (angle >= end) {
+        chance = 1.0f;
+    } else {
+        chance = (angle - start) / (end - start);
     }
-    if (angle >= end) {
-        return 1.0f;
+    if (material >= 0 && material < cfg::MAT_COUNT) {
+        chance += g_config->ricochetMaterialBonus[material] / 100.0f;
     }
-    return (angle - start) / (end - start);
+    return std::max(0.0f, std::min(1.0f, chance));
 }
 
-inline bool RollRicochetForAngle(float angle, float* chanceOut, float* rollOut)
+inline bool RollRicochetForAngle(float angle, int material, float* chanceOut, float* rollOut)
 {
     *chanceOut = 0.0f;
     *rollOut = 0.0f;
     if (!g_config || !g_config->ricochet) {
         return false;
     }
-    const float chance = RicochetChanceForAngle(angle);
+    const float chance = RicochetChanceForAngle(angle, material);
     *chanceOut = chance;
     if (chance <= 0.0f) {
         return false;
@@ -3316,7 +3321,7 @@ inline void Apply(Trace& trace, int* count)
                 const float bounceAngle = std::acos(dotProduct > 1.0f ? 1.0f : dotProduct) * 57.2957795f;
                 float bounceChance = 0.0f;
                 float bounceRoll = 0.0f;
-                const bool bounces = RollRicochetForAngle(bounceAngle, &bounceChance, &bounceRoll);
+                const bool bounces = RollRicochetForAngle(bounceAngle, cfg::MAT_NONE, &bounceChance, &bounceRoll);
                 if (g_config->debug && g_ricochets.load() < 20) {
                     g_api->Log("impact angle %.1f deg on prop %s (ricochet %.0f%% over %d-%d deg, roll %.3f)",
                                bounceAngle, name ? name : "?", bounceChance * 100.0f, g_config->ricochetAngle,
@@ -3422,7 +3427,7 @@ inline void Apply(Trace& trace, int* count)
             float ricochetRoll = 0.0f;
             const bool bounces =
                 validNormal && material != cfg::MAT_GLASS &&
-                RollRicochetForAngle(angle, &ricochetChance, &ricochetRoll);
+                RollRicochetForAngle(angle, material, &ricochetChance, &ricochetRoll);
             if (g_config->debug && g_ricochets.load() < 20) {
                 g_api->Log("impact angle %.1f deg on %s (ricochet %.0f%% over %d-%d deg, roll %.3f, normal %.2f)",
                            angle, name ? name : "?", ricochetChance * 100.0f, g_config->ricochetAngle,

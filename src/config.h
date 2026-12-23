@@ -188,6 +188,8 @@ struct Settings {
     // Angle from the surface normal at which ricochet chance starts (0%) and ends (100%).
     int ricochetAngle = 45;
     int ricochetAngleMax = 85;
+    // Percentage-point chance adjustment per material, added to the metal-based angle curve and clamped to 0-100.
+    float ricochetMaterialBonus[MAT_COUNT] = {};
     // A ricochet can continue as our own reflected ray and deal real damage along the bounce.
     bool ricochetDamage = true;
     int ricochetDamageBase = 20;
@@ -653,7 +655,9 @@ inline bool IsLimitsSetting(const std::string& key)
     static const char* const keys[] = {
         "max_obstacles", "max_thickness_cm", "ricochet", "ricochet_angle", "ricochet_damage",
         "ricochet_damage_base", "ricochet_damage_fraction", "ricochet_penetration_fraction",
-        "ricochet_angle_max",
+        "ricochet_angle_max", "ricochet_material_wall", "ricochet_material_wood", "ricochet_material_metal",
+        "ricochet_material_fence", "ricochet_material_thickmetal", "ricochet_material_armorsteel",
+        "ricochet_material_human", "ricochet_material_plastic", "ricochet_material_soil", "ricochet_material_glass",
         "ricochet_crit_chance", "ricochet_angle_jitter_deg", "shield_block", "compat_triview",
         "compat_wallpen", "ai_cover_reaction", "ai_cover_chance", "ai_cover_delay_ms", "ai_cover_range",
         "ai_target_memory_ms", "ai_max_layers", "ai_suppress_open_air", "ai_door_chance", "ai_door_radius",
@@ -661,6 +665,30 @@ inline bool IsLimitsSetting(const std::string& key)
     };
     for (const char* name : keys) {
         if (Settings::EqualsIgnoreCase(key.c_str(), name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool ParseRicochetMaterialModifier(const std::string& key, const std::string& value, Settings* out)
+{
+    static const struct {
+        const char* key;
+        int material;
+    } entries[] = {
+        {"ricochet_material_wall", MAT_WALL}, {"ricochet_material_wood", MAT_WOOD},
+        {"ricochet_material_metal", MAT_METAL}, {"ricochet_material_fence", MAT_FENCE},
+        {"ricochet_material_thickmetal", MAT_THICKMETAL}, {"ricochet_material_armorsteel", MAT_ARMORSTEEL},
+        {"ricochet_material_human", MAT_HUMAN}, {"ricochet_material_plastic", MAT_PLASTIC},
+        {"ricochet_material_soil", MAT_SOIL}, {"ricochet_material_glass", MAT_GLASS},
+    };
+    for (const auto& entry : entries) {
+        if (Settings::EqualsIgnoreCase(key.c_str(), entry.key)) {
+            float bonus = static_cast<float>(strtod(value.c_str(), nullptr));
+            if (bonus < -100.0f) bonus = -100.0f;
+            if (bonus > 100.0f) bonus = 100.0f;
+            out->ricochetMaterialBonus[entry.material] = bonus;
             return true;
         }
     }
@@ -802,6 +830,8 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->ricochetAngleMax = static_cast<int>(strtol(value.c_str(), nullptr, 10));
                 if (out->ricochetAngleMax < 0) out->ricochetAngleMax = 0;
                 if (out->ricochetAngleMax > 90) out->ricochetAngleMax = 90;
+            } else if (ParseRicochetMaterialModifier(key, value, out)) {
+                // Per-material percentage-point adjustment parsed above.
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_damage")) {
                 out->ricochetDamage = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_damage_base")) {
