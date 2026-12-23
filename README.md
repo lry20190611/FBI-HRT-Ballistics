@@ -42,7 +42,7 @@ The sound system is configured in `[sounds]` inside:
 The in-game **Sound** section provides:
 
 - **Enable FHB sound effects** — persists to `[sounds] enabled=1/0`.
-- **Friendly hearing range (m)** — 30–150 m, default **50 m**; persists to `[sounds] friendly_range`.
+- **Friendly hearing range (m)** — 15–120 m, default **30 m**; persists to `[sounds] friendly_range`.
 
 ### Default event mapping
 
@@ -69,7 +69,7 @@ Other defaults:
 - `distant_sound_distance=8.0` — impacts farther than this from the nearest living friendly use the `_distant` group when one exists; 0 disables distant selection. All categories are loaded from the yx sound set; glass, heavybullet_gen, hel_ric, plastic, soil and water are reserved in config/XML but not called by gameplay yet.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
-- `hit_volume=1.0` — impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=50`).
+- `hit_volume=1.0` — impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=30`).
 - `hit_sound_delay_ms=25` — hit feedback is queued and played after this short delay so the gunshot starts first and does not mask it; 0 disables the delay.
 - `ricochet_damage_fraction=0.5`, `ricochet_penetration_fraction=0.5` — a direct ricochet hit deals 50% damage and uses 50% of the round's effective armor penetration. Bounced hits against humans now go through the normal armor/damage entry (including friendly fire) instead of the old static armor-level pre-check.
 - `ricochet_crit_chance=1.0` — every direct ricochet hit has a 1% critical chance. `ricochet_angle_jitter_deg=2.0` — the reflected ray is rotated around the surface normal by a random ±2° so repeated ricochets do not all land on exactly the same point (0 disables the jitter).
@@ -79,7 +79,7 @@ Other defaults:
 - `post_human_material_volume=0.25` — material sounds (wall/wood/metal etc.) that belong to a shot which already crossed a human body are multiplied by this value, so the earlier armour/flesh hit cue is not masked by the wall behind it.
 - `material_volume=0.9` — base volume of material impacts.
 - `camera_attenuation=1`, `camera_inner_ratio=0.20`, `camera_outer_ratio=1.0`, `camera_min_volume=0.35` — volume is full near the center of the current camera view and fades smoothly toward the visible frame edge (floor 0.35). The view comes from the active `Camera` frustum, so panning and zooming both affect loudness.
-- `friendly_fade_start=3.0` — distance from the nearest living friendly at which the friendly-distance fade begins. Volume stays at 100%, then falls smoothly (smoothstep) to zero at `friendly_range=50`. Outside the range the playback request is still issued with volume zero instead of being skipped. With `material_fade_distance=0` the old material-only friendly fade is disabled to avoid a third attenuation layer.
+- `friendly_fade_start=3.0` — distance from the nearest living friendly at which the friendly-distance fade begins. Volume stays at 100%, then falls smoothly (smoothstep) to zero at `friendly_range=30`. Outside the range the playback request is still issued with volume zero instead of being skipped. With `material_fade_distance=0` the old material-only friendly fade is disabled to avoid a third attenuation layer.
 - FHB sound effects play through `SoundManager::Play` immediately, so simultaneous sounds overlap instead of queuing.
 - Attenuation reaches zero at `friendly_range` from the nearest living player-side `GOODGUY`; beyond it sounds are played at volume zero rather than skipped.
 
