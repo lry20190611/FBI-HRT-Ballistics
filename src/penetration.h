@@ -1037,6 +1037,7 @@ inline std::atomic<long> g_traceLog{0};
 enum { MAX_FX = 64 };
 struct FxRequest {
     int kind; // 0 wall, 1 wood, 2 metal
+    bool singleBurst;
     g::Vec3 position;
     g::Matrix3 rotation;
 };
@@ -1080,7 +1081,7 @@ inline bool Orientation(const g::Vec3& direction, g::Matrix3* out)
     return true;
 }
 
-inline void PushFx(int material, const g::Vec3& position, const g::Vec3& direction)
+inline void PushFx(int material, const g::Vec3& position, const g::Vec3& direction, bool singleBurst = false)
 {
     if (!g_config || !g_config->effects || g_fxCount >= MAX_FX) {
         return;
@@ -1096,6 +1097,7 @@ inline void PushFx(int material, const g::Vec3& position, const g::Vec3& directi
     const bool sparkMetal = material == cfg::MAT_METAL || material == cfg::MAT_THICKMETAL ||
                             material == cfg::MAT_ARMORSTEEL;
     request.kind = material == cfg::MAT_WOOD ? 1 : (sparkMetal ? 2 : 0);
+    request.singleBurst = singleBurst;
     request.position = position;
     if (!Orientation(direction, &request.rotation)) {
         return;
@@ -1124,13 +1126,14 @@ inline void SpawnPendingFx()
         return;
     }
 
-    static void* templates[3] = {nullptr, nullptr, nullptr};
-    static bool checked[3] = {false, false, false};
+    static void* templates[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    static bool checked[6] = {false, false, false, false, false, false};
     static void* loadedFrom = nullptr;
-    static const char* names[3] = {"Hit_Wall", "Hit_Wood", "Hit_Metal"};
+    static const char* names[6] = {"Hit_Wall", "Hit_Wood", "Hit_Metal",
+                                   "FHB_ImpactWall", "FHB_ImpactWood", "FHB_ImpactMetal"};
     if (loadedFrom != library) {
         loadedFrom = library;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 6; ++i) {
             templates[i] = nullptr;
             checked[i] = false;
         }
@@ -1138,9 +1141,22 @@ inline void SpawnPendingFx()
 
     for (int i = 0; i < count; ++i) {
         const FxRequest& request = g_fx[i];
-        const int kind = request.kind;
+        int kind = request.kind;
         if (kind < 0 || kind > 2) {
             continue;
+        }
+        if (request.singleBurst) {
+            const int singleIndex = kind + 3;
+            if (!checked[singleIndex]) {
+                templates[singleIndex] = g::ParticleTemplate(library, names[singleIndex]);
+                checked[singleIndex] = true;
+                if (!templates[singleIndex] && g_fxMissing.fetch_add(1) < 3) {
+                    g_api->Log("particle template unavailable: %s (falling back to native Hit_*)", names[singleIndex]);
+                }
+            }
+            if (templates[singleIndex]) {
+                kind = singleIndex;
+            }
         }
         if (!checked[kind]) {
             templates[kind] = g::ParticleTemplate(library, names[kind]);
@@ -3250,7 +3266,7 @@ inline void PushBlockedImpactFx(Shot* shot, const Trace& trace, int index, int m
     g::Vec3 normal = trace.out[index].normal;
     const g::Vec3 incoming = ReferenceShotDirection(shot, trace, point);
     if (!(incoming.x * incoming.x + incoming.y * incoming.y + incoming.z * incoming.z > 0.5f)) {
-        PushFx(material, point, normal);
+        PushFx(material, point, normal, true);
         return;
     }
     // Entry-side effects face back along the shot, mirrored from the exit direction. The outward normal is only
@@ -3264,7 +3280,7 @@ inline void PushBlockedImpactFx(Shot* shot, const Trace& trace, int index, int m
         point.y += normal.y / nl * 0.015f;
         point.z += normal.z / nl * 0.015f;
     }
-    PushFx(material, point, g::Vec3{-incoming.x, -incoming.y, -incoming.z});
+    PushFx(material, point, g::Vec3{-incoming.x, -incoming.y, -incoming.z}, true);
 }
 
 inline void Apply(Trace& trace, int* count)
@@ -3639,7 +3655,7 @@ inline void Apply(Trace& trace, int* count)
         }
     PushFx(material, g::Vec3{entryPoint.x + entryNormal.x * 0.015f, entryPoint.y + entryNormal.y * 0.015f,
                              entryPoint.z + entryNormal.z * 0.015f},
-           g::Vec3{-direction.x, -direction.y, -direction.z});
+           g::Vec3{-direction.x, -direction.y, -direction.z}, true);
         PushFx(material, g::Vec3{exit.x + direction.x * 0.025f, exit.y + direction.y * 0.025f,
                                  exit.z + direction.z * 0.025f},
                direction);

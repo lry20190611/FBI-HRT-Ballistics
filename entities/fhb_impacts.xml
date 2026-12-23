@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Entities>
+  <Entity name="PS_FHB_ImpactWall" type="EnvParticles" editorAutoHeight="false" initialHeight="1.5" hideInEditor="true">
+    <PhysicalParams solid="false" />
+    <EnvParticles particles="FHB_ImpactWall" sizeX="1.0" sizeZ="1.0" />
+  </Entity>
+  <Entity name="PS_FHB_ImpactWood" type="EnvParticles" editorAutoHeight="false" initialHeight="1.5" hideInEditor="true">
+    <PhysicalParams solid="false" />
+    <EnvParticles particles="FHB_ImpactWood" sizeX="1.0" sizeZ="1.0" />
+  </Entity>
+  <Entity name="PS_FHB_ImpactMetal" type="EnvParticles" editorAutoHeight="false" initialHeight="1.5" hideInEditor="true">
+    <PhysicalParams solid="false" />
+    <EnvParticles particles="FHB_ImpactMetal" sizeX="1.0" sizeZ="1.0" />
+  </Entity>
+</Entities>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Particles>
+    <ParticleSystem name="FHB_ImpactWall" poolSize="32">
+        <Emitter name="lingering dust" shape="rect" duration="0.100" emitDelay="1.000" emitCount="6" spawnOffsetZ="0.150" spawnBoxSizeZ="0.200">
+            <Particle lifetime="0.800" lifetimeMax="1.000" mesh="data/models/fx/plane_tessellated_16.khm"/>
+            <Initial scale="0.800" scaleMax="1.400" orient="-50.000" orientMax="50.000"/>
+            <Movement speedZ="0.200" speedZMax="0.600" scaleStart="0.100" scaleEnd="1.000" rotationPerSec="10.000" direction="orient"/>
+            <Material softThickness="0.320" fadeIn="0.230" fadeOut="0.500" lit="vert" mainTex="data/textures/fx/smokepuff1.dds" colorize="CE9E6D51">
+                <TextureAnimation frameWidth="64" frameHeight="64"/>
+            </Material>
+        </Emitter>
+    </ParticleSystem>
+    <ParticleSystem name="FHB_ImpactWood" poolSize="32">
+        <Emitter name="lingering dust" shape="rect" duration="0.100" emitDelay="1.000" emitCount="6" spawnOffsetZ="0.100" spawnBoxSizeZ="0.300">
+            <Particle lifetime="0.800" lifetimeMax="2.000" mesh="data/models/fx/plane_tessellated_16.khm"/>
+            <Initial scale="0.800" scaleMax="1.000" orient="0.000" orientMax="360.000"/>
+            <Movement speedZ="0.200" speedZMax="0.600" scaleStart="0.400" scaleEnd="1.000" rotationPerSec="10.000"/>
+            <Material softThickness="0.240" fadeIn="0.200" fadeOut="0.960" lit="vert" mainTex="data/textures/fx/smokepuff1.dds" colorize="B3743351">
+                <TextureAnimation frameWidth="64" frameHeight="64"/>
+            </Material>
+        </Emitter>
+    </ParticleSystem>
+    <ParticleSystem name="FHB_ImpactMetal" poolSize="32">
+        <Emitter name="sparks" duration="0.050" emitDelay="0.010">
+            <Particle lifetime="0.100" lifetimeMax="0.200"/>
+            <Initial scale="0.400" scaleMax="1.000" sizeX="0.500" sizeZ="0.060" orient="-70.000" orientMax="-110.000"/>
+            <Movement speedX="5.000" speedXMax="15.000" friction="5.530" scaleStart="2.000" scaleEnd="0.200" direction="orient"/>
+            <Material softThickness="0.650" fadeIn="0.200" fadeOut="0.700" blendMode="add_masked" mainTex="data/textures/fx/flamespark.dds" colorize="FF5C00FF"/>
+        </Emitter>
+    </ParticleSystem>
+</Particles>
