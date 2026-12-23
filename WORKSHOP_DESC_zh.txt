@@ -11,13 +11,16 @@
 [*][b]wall[/b]：混凝土与砖石墙。
 [*][b]wood[/b]：木门、木板和木家具；只有木质表面会被打坏。
 [*][b]metal[/b]：薄金属门、格栅和金属围栏。
-[*][b]fence[/b]：厚墙与掩体，包括混凝土路障、石围栏、石矮墙、沙袋和大部分柱子。
-[*][b]thickmetal[/b]：金属路障、冰箱、普通车辆和车库门。
+[*][b]fence[/b]：厚墙与掩体，包括混凝土路障、石围栏、石矮墙和大部分柱子。
+[*][b]thickmetal[/b]：金属路障、普通车辆和车库门。
 [*][b]armorsteel[/b]：坦克、装甲车辆和直升机；无法穿透。
 [*][b]human[/b]：人体，按身体单独判定穿透。
+[*][b]plastic[/b]：冰箱及塑料家具；穿透概率/伤害衰减/穿甲衰减沿用 thickmetal，普通命中特效使用 wall 的。
+[*][b]soil[/b]：沙袋；弹道配置沿用 fence，普通命中特效使用 wall 的。
+[*][b]glass[/b]：预留材质；穿透概率100%，伤害和穿甲均不损失，不播放命中特效，默认不归类任何物品；玻璃音效已安装。
 [*][b]block[/b] 与 [b]pass[/b]：不可穿透阻挡物，以及从命中列表移除的装饰物。
 [/list]
-铁丝网和薄金属围栏使用 metal；花园围栏使用 wall；绿色树篱和仅供编辑器的围栏不分类。石围栏和低石墙归入厚墙。
+铁丝网和薄金属围栏使用 metal；花园围栏使用 wall；绿色树篱和仅供编辑器的围栏不分类。石围栏和低石墙归入厚墙。未分类阻挡物保持原有阻挡行为，但会播放 soil 命中音效。
 
 [h1]伤害与跳弹[/h1]
 [list]
@@ -25,9 +28,13 @@
 [*]穿透值也按 [penetration_attenuation] 表衰减。
 [*]每穿过一层表面，暴击率会乘以该表面的穿透概率。
 [*]子弹整体伤害倍率：X1、X1.5、X1.75、X2、X2.5、X3，默认 X1.75，作用于全部子弹伤害。
-[*]跳弹是真实反射射击，造成该距离下子弹正常伤害的 50%。
+[*]跳弹是真实反射射击：造成50%伤害、保留50%穿甲，1%暴击率，并在反射方向周围做±2°的二维随机散射；直接命中走正常护甲/伤害路径，可以误伤友军。
+[*]跳弹概率按与表面法线的夹角计算：≤45°为0%，到≥85°线性升到100%（金属基准曲线）。材质按百分点修正：metal/thickmetal/armorsteel为0，wall为−5，fence为−20，wood为−40，plastic为−25，soil为−60；结果限制在0–100%。每次命中单独掷骰，glass永不跳弹。
 [*]墙体小破口当前关闭；木门累计足够命中后会破坏，但使用原版破锁霰弹枪动作时不会触发 FHB 破坏。
 [/list]
+
+[h2]音效与近失弹[/h2]
+FHB 自带材质命中、护甲、跳弹和近失弹音效：body/bodyarmor（人体/护甲）、wood、metal（metal/thickmetal/armorsteel）、concrete（wall/fence）、plastic、soil、glass，以及跳弹声。带 `_distant` 素材的材质在距最近友军超过配置距离（默认8米）时切换远距版；未分类阻挡物播放 soil 音效。所有近失弹都播放 whiz；当弹药模板的 audibleSoundRadius≥10 时，按弹种选择 crack（手枪/PDW、5.45/5.56小口径步枪、更大口径步枪、霰弹），crack 延迟10ms先播，whiz 再晚10ms紧跟。近失音量1.0；友军听觉最远默认30米（范围15–120米）。
 
 [h1]弹药[/h1]
 AP 与 JHP 按口径族拆分；JHP 对屏障较弱，但破坏木门更快。霰弹按弹丸数分为独头弹、鹿弹和鸟弹。未识别的弹药回退到模板名中的口径。
@@ -42,13 +49,13 @@ AP 与 JHP 按口径族拆分；JHP 对屏障较弱，但破坏木门更快。�
 子弹穿透掩体或进行压制后，敌人可以还击；封闭门附近的守军听到玩家声音时可以隔门射击。每个敌人只有一条活动反应。检测到 WallPen 时，由 WallPen 负责敌人 AI 与敌方穿透，FHB 负责玩家侧穿透和友伤。
 
 [h1]护甲穿透与钝伤[/h1]
-护甲模块复用游戏原版 coverage 掷骰，不重复掷 coverage，处理原版认定命中护甲覆盖区的事件；原版判定挡住或穿透都会纳入新概率。躯干甲按来弹方向选择 ProtectionArc（前 90°、其余 270°、360° 兜底），头盔使用 360° arc；thr 取当前 arc 的 piercingProtectionLevel。穿透值来自弹药 ArmorPenetration 的距离曲线，缺失时依次回退到 [caliber.*] 的 armor_ap 和 default_armor_ap。穿透概率的 P0：realistic/custom 为 15%，hardcore 为 20%。分段线性为：diff<=-5 为 0%；-5 到 0 从 0% 升到 P0；0 到 +5 从 P0 升到 50%；+5 到 +10 从 50% 升到 95%；+10 到 +15 从 95% 升到 100%；diff>=+15 为 100%。防护 50 对应 NIJ III / M80，60 对应 NIJ IV，51–59 为 III+/III++ 中间等级参考。成功时伤害为 baseDamage × (1 - reduction)，失败时保持 blocked 并施加透甲钝伤。reduction = clamp((thr - pen + 15) / 15 × 0.40, 0, 0.40)，钝伤为 baseDamage × blunt_throughput × (1 - clamp(thr / referenceMax, 0, 1))；baseDamage 已包含现有表面层数保留率。游戏内 Armor penetration 分组可调整模块、穿透/钝伤/头盔开关、减伤开关、预设、弹药 AP 来源、钝伤比例/倍率、躯干/头盔参考模式和判定日志。
+护甲模块复用游戏原版 coverage 掷骰，不重复掷 coverage，处理原版认定命中护甲覆盖区的事件；原版判定挡住或穿透都会纳入新概率。躯干甲按来弹方向选择 ProtectionArc（前 90°、其余 270°、360° 兜底），头盔使用 360° arc；thr 取当前 arc 的 piercingProtectionLevel。穿透值来自弹药 ArmorPenetration 的距离曲线，缺失时依次回退到 [caliber.*] 的 armor_ap 和 default_armor_ap。穿透概率的 P0：realistic/custom 为 15%，hardcore 为 20%。分段线性为：diff<=-5 为 0%；-5 到 0 从 0% 升到 P0；0 到 +5 从 P0 升到 50%；+5 到 +10 从 50% 升到 95%；+10 到 +15 从 95% 升到 100%；diff>=+15 为 100%。防护 50 对应 NIJ III / M80，60 对应 NIJ IV，51–59 为 III+/III++ 中间等级参考。成功时伤害为 baseDamage × (1 - reduction)，失败时保持 blocked 并施加透甲钝伤。reduction = clamp((thr - pen + 15) / 15 × 0.40, 0, 0.40)，钝伤为 baseDamage × blunt_throughput × bluntScale × max(0, 1 − ratio × (1 − minFactor)) × clamp(pen / thr, 0, 1)，其中 ratio = max(0, thr / referenceMax)（不封顶），仅当 baseDamage ≥ blunt_heavy_damage_threshold（40）时 minFactor = blunt_min_factor（0.5），否则为0；baseDamage 已包含现有表面层数保留率。游戏内 Armor penetration 分组可调整模块、穿透/钝伤/头盔开关、减伤开关、预设、弹药 AP 来源、钝伤比例/倍率、躯干/头盔参考模式和判定日志。
 
 [h1]四肢伤害回退[/h1]
 当有护甲的目标未命中覆盖区（未触发护甲模块）且不是暴击/爆头时，按四肢命中结算，伤害为原伤害的“四肢伤害百分比”。没有护甲的目标使用可配置的无护甲 coverage 判定（默认 40%）：该比例的普通命中按四肢回退结算，其余正常承受全额伤害；设为 0% 即始终全额。默认四肢伤害为 60%；可在 Armor penetration 分组的“Enable limb damage”、“Limb damage percent”和“Unarmored coverage percent”中调整。
 
 [h1]设置与备份[/h1]
-主菜单 → Modloader → FBI HRT Ballistics，或直接编辑 penetration.ini。游戏内面板按穿透、友伤和 AI 反应分组，包含门后伏击、HVT 友伤和跳弹开关。编辑器可恢复默认，修改会自动备份到 backups 目录。修改后请完全重启游戏。
+主菜单 → Modloader → FBI HRT Ballistics，或直接编辑 penetration.ini。游戏内面板按穿透、友伤和 AI 反应分组，包含门后伏击、HVT 友伤和跳弹开关。编辑器包含 plastic/soil/glass 的伤害/穿甲保留、各口径列，并把 Damage & general 改为左右两栏布局；可恢复默认，修改会备份到 backups 目录。修改后请完全重启游戏。
 
 [h1]兼容与要求[/h1]
 需要 DoorKickers2 Modloader（dk2ml.dll、dbghelp.dll 和对应符号文件）。检测到 Triview Assault 时切换为仅表面穿透。与 WallPen 的分工见上。其它 dk2ml 插件调用会正常放行。
