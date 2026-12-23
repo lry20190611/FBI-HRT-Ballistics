@@ -788,12 +788,12 @@ inline DelayedNearMissSound g_delayedNearMissSounds[64];
 inline int g_delayedNearMissSoundCount = 0;
 
 inline void QueueNearMissSound(const std::string& sound, const g::Vec3& position, float volume,
-                               bool randomChoice)
+                               bool randomChoice, int delayOverride = -1)
 {
     if (!g_config) {
         return;
     }
-    const int delay = g_config->sounds.nearMissDelayMs;
+    const int delay = delayOverride >= 0 ? delayOverride : g_config->sounds.nearMissDelayMs;
     if (delay <= 0) {
         PlaySoundEvent(sound, position, volume, randomChoice, true);
         return;
@@ -2532,6 +2532,51 @@ inline bool IsNearMissCombatant(void* human)
     return true;
 }
 
+// Bullet classes for the supersonic crack family. These match the existing ammunition scanner families:
+// pistol/pdw -> 9, small-caliber rifle -> 545, intermediate/full-power/anti-materiel -> 762, shotgun -> shotgun.
+inline int SonicCrackClassForCaliber(const char* raw)
+{
+    if (!raw || !*raw) {
+        return 2;
+    }
+    std::string n;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(raw); *p; ++p) {
+        char c = static_cast<char>(*p);
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.') n.push_back(c);
+    }
+    auto has = [&](const char* needle) { return n.find(needle) != std::string::npos; };
+    auto starts = [&](const char* prefix) { return n.rfind(prefix, 0) == 0; };
+    if (has("shotgun") || has("12ga") || has("23x75") || has("gauge") || starts("20ga") || starts("16ga") ||
+        starts("28ga") || has(".410")) {
+        return 3;
+    }
+    if (has("pdw") || n == "4.6x30" || n == "5.7x28" || n == "4.73x33" || n == "5.8x21" ||
+        n == "6.5x25cbj" || n == "6x35kac") {
+        return 0;
+    }
+    if (has("pistol") || has("revolver") || n == ".22lr" || starts("9x18") || starts("9x19") || starts("9x21") ||
+        starts("7.62x25") || n == ".380acp" || n == ".40sw" || n == ".45acp" || n == "10auto" || n == ".357" ||
+        n == ".50ae" || n == ".32acp" || n == "10mm") {
+        return 0;
+    }
+    if (starts("5.45") || starts("5.56") || starts("5.8x42") || starts("6mmarc") || starts(".223") ||
+        n == "rifle" || n == "rifleap" || n == "riflejhp" || n == "genericrifle") {
+        return 1;
+    }
+    return 2;
+}
+
+inline const char* SonicCrackClassLabel(int crackClass)
+{
+    switch (crackClass) {
+    case 0: return "9";
+    case 1: return "545";
+    case 3: return "shotgun";
+    default: return "762";
+    }
+}
+
 inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
 {
     if (!shot || !shot->primaryRay || !g_config || !g_config->sounds.enabled ||
@@ -2550,8 +2595,24 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
     const cfg::SoundSettings& soundSettings = g_config->sounds;
     const std::string& whizSound =
         soundSettings.nearMissWhiz.empty() ? soundSettings.nearMiss : soundSettings.nearMissWhiz;
+    const char* caliberName = nullptr;
+    if (shot->caliber >= 0 && static_cast<size_t>(shot->caliber) < g_config->calibers.size()) {
+        caliberName = g_config->calibers[shot->caliber].name.c_str();
+    }
+    const int crackClass = SonicCrackClassForCaliber(caliberName);
+    const std::string* classCrack = nullptr;
+    switch (crackClass) {
+    case 0: classCrack = &soundSettings.nearMissCrack9; break;
+    case 1: classCrack = &soundSettings.nearMissCrack545; break;
+    case 2: classCrack = &soundSettings.nearMissCrack762; break;
+    case 3: classCrack = &soundSettings.nearMissCrackShotgun; break;
+    default: break;
+    }
     const std::string& crackSound =
-        soundSettings.nearMissCrack.empty() ? soundSettings.nearMiss : soundSettings.nearMissCrack;
+        classCrack && !classCrack->empty()
+            ? *classCrack
+            : (soundSettings.nearMissCrack.empty() ? soundSettings.nearMiss : soundSettings.nearMissCrack);
+    const int whizDelayMs = supersonic ? soundSettings.nearMissCrackGapMs : soundSettings.nearMissDelayMs;
     if (whizSound.empty()) {
         return;
     }
@@ -2643,15 +2704,16 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         if (supersonic && !crackSound.empty()) {
             PlaySoundEvent(crackSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, true);
         }
-        QueueNearMissSound(whizSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom);
+        QueueNearMissSound(whizSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, whizDelayMs);
         if (g_api) {
             const char* name = g::TemplateName(human);
             static std::atomic<long> playedLogs{0};
             if (playedLogs.fetch_add(1) < 12) {
                 g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m, audibleSoundRadius=%.1f, "
-                           "whiz=%s, crack=%s, crackFirst=%d)",
+                           "caliber=%s, crackClass=%s, whiz=%s, crack=%s, crackFirst=%d, whizDelay=%dms)",
                            name ? name : "?", std::sqrt(distance2), radius, audibleRadius,
-                           whizSound.c_str(), supersonic ? crackSound.c_str() : "off", supersonic ? 1 : 0);
+                           caliberName ? caliberName : "?", SonicCrackClassLabel(crackClass), whizSound.c_str(),
+                           supersonic ? crackSound.c_str() : "off", supersonic ? 1 : 0, whizDelayMs);
             }
         }
         ++played;

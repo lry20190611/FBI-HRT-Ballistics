@@ -56,7 +56,7 @@
 | 盾牌格挡 | FHB 不播放（仅保留原版盾牌声） |
 | 跳弹 | `fhb_ricochet` |
 | 近失弹（所有子弹） | `fhb_near_miss_whiz`（6 个变体） |
-| 近失弹（audibleSoundRadius ≥ 15） | 同时播放 `fhb_near_miss_crack`（4 个变体）；crack 先触发，whiz 晚一帧再触发 |
+| 近失弹（audibleSoundRadius ≥ 15） | 同时播放按弹种选择的 crack（`_9`、`_545`、`_762`、`_shotgun`）；crack 立即触发，whiz 在配置的间隔后触发 |
 | 预留、尚未调用 | `glass`、`heavybullet_gen`、`hel_ric`、`plastic`、`soil`、`water`（含各自的 `_distant` 组） |
 
 每个值都是音效库 ID。FHB 自己的音效声明在 `sounds/fhb_sounds_library.xml`，文件存放在 `sounds/sfx/fhb/`，格式与游戏本体 `data/sounds/sounds_library.xml` 的 `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` 一致。所有自定义 ID 和文件名都带 `fhb_` 前缀，避免与原版或其它模组冲突。自定义 WAV 为标准 16-bit PCM、44.1 kHz 双声道，只含 `fmt` 与 `data` 块，不含会触发游戏报错的 `LIST` 元数据块。
@@ -64,8 +64,8 @@
 其他默认值：
 
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
-- `near_miss_whiz=fhb_near_miss_whiz`、`near_miss_crack=fhb_near_miss_crack`：每次近失都播放 whiz 组。弹药模板 `audibleSoundRadius` ≥15 时，先立刻播放 crack，whiz 入队到下一帧；<15（或未知）只播放 whiz。
-- `near_miss_volume=1.0`：近失弹 whiz/crack 音量倍率。`near_miss_delay_ms=10` 会让 whiz 先入队10毫秒再播放；设为0关闭延迟。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
+- `near_miss_whiz=fhb_near_miss_whiz`、`near_miss_crack=fhb_near_miss_crack`：每次近失都播放 whiz 组；`near_miss_crack` 是通用回退。弹药模板 `audibleSoundRadius` ≥15 时，先立刻播放按弹种选择的 crack：手枪/PDW 用 `near_miss_crack_9`，小口径步枪（5.45/5.56/5.8）用 `near_miss_crack_545`，更大口径步枪用 `near_miss_crack_762`，霰弹用 `near_miss_crack_shotgun`；<15（或未知半径）只播放 whiz。
+- `near_miss_volume=1.0`：近失弹 whiz/crack 音量倍率。`near_miss_delay_ms=10` 是无 crack 子弹的 whiz 基础延迟；`near_miss_crack_gap_ms=80` 是 crack 立即播放后、whiz 入队前的间隔。80 毫秒来自实测峰值：crack 峰值在开头 2–5 毫秒，90% 能量在约 53–68 毫秒内结束，而 whiz 在自身开始后 49–105 毫秒才达峰。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
 - `distant_sound_distance=8.0`：距最近存活友军超过该距离时，有 `_distant` 组的类别会使用远距离素材；设为0关闭。全部 yx 素材已加载；glass、heavybullet_gen、hel_ric、plastic、soil、water 已在配置/XML 预留但尚未被玩法事件调用。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `armor_volume=1.0`、`human_volume=1.0`：身体护甲格挡声和肉体命中声的独立音量倍率。命中声从真实客户端伤害结果触发（护甲挡住 / 穿透 / 无甲肉体命中），而不是只依赖穿透轨迹。

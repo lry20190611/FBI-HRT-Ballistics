@@ -36,10 +36,26 @@
 	</Sound>
 
 	<Sound ID="fhb_near_miss_crack" channel="game" preload="true">
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_01.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_02.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_03.wav"/>
-		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_04.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_9.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_545.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_762.wav"/>
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_shotgun.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss_crack_9" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_9.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss_crack_545" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_545.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss_crack_762" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_762.wav"/>
+	</Sound>
+
+	<Sound ID="fhb_near_miss_crack_shotgun" channel="game" preload="true">
+		<Path name="data/sounds/sfx/fhb/fhb_near_miss_crack_shotgun.wav"/>
 	</Sound>
 
 	<Sound ID="fhb_concrete_hit" channel="game" preload="true">

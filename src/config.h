@@ -87,9 +87,15 @@ struct SoundSettings {
     std::string nearMiss; // legacy fallback only
     std::string nearMissWhiz = "fhb_near_miss_whiz";
     std::string nearMissCrack = "fhb_near_miss_crack";
+    std::string nearMissCrack9 = "fhb_near_miss_crack_9";
+    std::string nearMissCrack545 = "fhb_near_miss_crack_545";
+    std::string nearMissCrack762 = "fhb_near_miss_crack_762";
+    std::string nearMissCrackShotgun = "fhb_near_miss_crack_shotgun";
     float nearMissRadius = 1.2f;
     float nearMissVolume = 1.0f;
     int nearMissDelayMs = 10;
+    // Gap between the immediate supersonic crack and the following whiz; chosen from the measured audio peaks.
+    int nearMissCrackGapMs = 80;
     // Events farther than this from the nearest living friendly prefer the category's _distant group when it exists.
     float distantSoundDistance = 8.0f;
     // Reserved sound groups (configured and loaded, but not called by any gameplay event yet).
@@ -1158,6 +1164,14 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.nearMissWhiz = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack")) {
                 out->sounds.nearMissCrack = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_9")) {
+                out->sounds.nearMissCrack9 = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_545")) {
+                out->sounds.nearMissCrack545 = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_762")) {
+                out->sounds.nearMissCrack762 = value;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_shotgun")) {
+                out->sounds.nearMissCrackShotgun = value;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_radius")) {
                 out->sounds.nearMissRadius = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.nearMissRadius < 0.1f) out->sounds.nearMissRadius = 0.1f;
@@ -1170,6 +1184,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.nearMissDelayMs = static_cast<int>(strtol(value.c_str(), nullptr, 10));
                 if (out->sounds.nearMissDelayMs < 0) out->sounds.nearMissDelayMs = 0;
                 if (out->sounds.nearMissDelayMs > 250) out->sounds.nearMissDelayMs = 250;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_gap_ms")) {
+                out->sounds.nearMissCrackGapMs = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->sounds.nearMissCrackGapMs < 0) out->sounds.nearMissCrackGapMs = 0;
+                if (out->sounds.nearMissCrackGapMs > 500) out->sounds.nearMissCrackGapMs = 500;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "distant_sound_distance")) {
                 out->sounds.distantSoundDistance = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.distantSoundDistance < 0.0f) out->sounds.distantSoundDistance = 0.0f;

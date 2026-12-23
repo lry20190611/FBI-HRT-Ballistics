@@ -56,7 +56,7 @@ The in-game **Sound** section provides:
 | shield blocked | none from FHB (vanilla shield sound only) |
 | ricochet | `fhb_ricochet` |
 | near miss, all bullets | `fhb_near_miss_whiz` (6 variants) |
-| near miss, audibleSoundRadius ≥ 15 | also `fhb_near_miss_crack` (4 variants); crack plays first and the whiz follows one frame later |
+| near miss, audibleSoundRadius ≥ 15 | also class-specific crack (`_9`, `_545`, `_762`, `_shotgun`); crack plays immediately and the whiz follows after the configured gap |
 | reserved, not called yet | `glass`, `heavybullet_gen`, `hel_ric`, `plastic`, `soil`, `water` (+ their `_distant` groups) |
 
 Every value is a sound-library ID. FHB's own sounds are declared in `sounds/fhb_sounds_library.xml` and stored under `sounds/sfx/fhb/`, following the same `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` layout as the game's `data/sounds/sounds_library.xml`. All custom IDs and filenames use the `fhb_` prefix to avoid collisions with vanilla or other mods. The custom WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
@@ -64,8 +64,8 @@ Every value is a sound-library ID. FHB's own sounds are declared in `sounds/fhb_
 Other defaults:
 
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
-- `near_miss_whiz=fhb_near_miss_whiz`, `near_miss_crack=fhb_near_miss_crack` — every near miss plays the whiz group. When the ammo template's `audibleSoundRadius` is ≥15, the crack is played immediately first and the whiz is queued for the next frame; <15 (or unknown) plays only the whiz.
-- `near_miss_volume=1.0` — near-miss whiz/crack volume multiplier. `near_miss_delay_ms=10` queues the whiz for 10 ms before playback; 0 disables the delay. Near-miss sounds ignore camera gain (they still follow the friendly-range fade) because they are tied to a nearby friendly.
+- `near_miss_whiz=fhb_near_miss_whiz`, `near_miss_crack=fhb_near_miss_crack` — every near miss plays the whiz group; `near_miss_crack` is the generic fallback. When the ammo template's `audibleSoundRadius` is ≥15, a class-specific crack is played immediately first: `near_miss_crack_9` for pistol/PDW, `near_miss_crack_545` for small-caliber rifles (5.45/5.56/5.8), `near_miss_crack_762` for larger rifles, `near_miss_crack_shotgun` for shotguns; <15 (or unknown radius) plays only the whiz.
+- `near_miss_volume=1.0` — near-miss whiz/crack volume multiplier. `near_miss_delay_ms=10` is the base whiz delay for rounds without a crack; `near_miss_crack_gap_ms=80` is the gap after the immediate crack before its whiz is queued. The 80 ms value comes from measured peaks: crack peaks in the first 2–5 ms and has 90% of its energy by ~53–68 ms, while the whiz peaks 49–105 ms after its own start. Near-miss sounds ignore camera gain (they still follow the friendly-range fade) because they are tied to a nearby friendly.
 - `distant_sound_distance=8.0` — impacts farther than this from the nearest living friendly use the `_distant` group when one exists; 0 disables distant selection. All categories are loaded from the yx sound set; glass, heavybullet_gen, hel_ric, plastic, soil and water are reserved in config/XML but not called by gameplay yet.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
