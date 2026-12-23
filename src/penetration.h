@@ -3561,11 +3561,9 @@ inline void Apply(Trace& trace, int* count)
                     ricochetDir.y /= reflectLength;
                     ricochetDir.z /= reflectLength;
                 }
-                // Ricochet sparks follow the reflected outgoing ray; the reference point for the incoming ray is
-                // the muzzle (or the trace origin) used above.
-                const g::Vec3 fxDir = hasReflected ? ricochetDir : g::Vec3{nx, ny, nz};
-                // Keep the ricochet burst centered on the hit point, as it was before the direction fix.
-                PushFx(sparkFx, point, fxDir);
+                // Ricochet sparks are oriented by the hit surface normal. The reflected direction is only used for
+                // continuing the simulated ricochet ray, not for rotating the spark burst.
+                PushFx(sparkFx, point, g::Vec3{nx, ny, nz});
                 PlaySoundEvent(g_config->sounds.ricochet, point);
                 // Real ricochet: continue along the reflected direction as our own ray and deal damage there.
                 if (g_config->ricochetDamage && hasReflected) {
