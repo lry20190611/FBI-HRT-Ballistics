@@ -3568,6 +3568,7 @@ inline void Apply(Trace& trace, int* count)
                 // spark burst faces the reflected outgoing direction.
                 const g::Vec3 bounceFxDir = hasReflected ? ricochetDir : g::Vec3{nx, ny, nz};
                 PushFx(sparkFx, point, bounceFxDir);
+                PushFx(sparkFx, point, g::Vec3{-d.x, -d.y, -d.z});
                 // Native center hit particles are suppressed, so the ricochet branch also needs the single-burst
                 // entry impact dust before it breaks out of the penetration path.
                 PushBlockedImpactFx(shot, trace, index, material);
