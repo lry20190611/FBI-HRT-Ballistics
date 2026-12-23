@@ -1447,8 +1447,23 @@ inline bool PassWall(Trace& trace, int* countOut, int anchor, g::Vec3* exitPoint
             found = g::Raycast(trace.world, &next, tail, MAX_HITS);
             --g_probing;
         }
-        if (found <= 0 || found >= MAX_HITS) {
+        if (found >= MAX_HITS) {
             return false;
+        }
+        if (found <= 0) {
+            // No hit at this step: the ray has left the entry surface into empty space. This is the normal case
+            // for a lone door or an outer map wall with nothing behind it. Treat this open-space sample as the exit
+            // instead of failing the whole penetration.
+            static std::atomic<long> openExitLog{0};
+            if (g_api && openExitLog.fetch_add(1) < 8) {
+                const char* entryName = g::TemplateName(entry.entity);
+                g_api->Log("open-space exit after %s at %.2f m", entryName ? entryName : "?", offset);
+            }
+            std::memcpy(merged, prefix, static_cast<size_t>(prefixCount) * sizeof(g::RaycastResult));
+            std::memcpy(trace.out, merged, static_cast<size_t>(prefixCount) * sizeof(g::RaycastResult));
+            *countOut = prefixCount;
+            *exitPoint = next.origin;
+            return true;
         }
         for (int i = 0; i < found; ++i) {
             if (!(tail[i].distance >= -0.001f) || tail[i].distance > next.distance + 0.01f) {
