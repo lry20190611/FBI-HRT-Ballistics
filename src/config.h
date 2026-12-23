@@ -187,7 +187,7 @@ struct Settings {
     bool ricochet = true;
     // Angle from the surface normal at which ricochet chance starts (0%) and ends (100%).
     int ricochetAngle = 45;
-    int ricochetAngleMax = 60;
+    int ricochetAngleMax = 85;
     // A ricochet can continue as our own reflected ray and deal real damage along the bounce.
     bool ricochetDamage = true;
     int ricochetDamageBase = 20;
