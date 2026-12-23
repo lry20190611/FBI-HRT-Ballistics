@@ -3483,8 +3483,9 @@ inline void Apply(Trace& trace, int* count)
                                     break;
                                 }
                                 if (g::IsBlocking(bounceHits[b])) {
-                                    // The main trace already displays the original hit. Do not add a second dust burst
-                                    // at the far point where the simulated bounce ray stops.
+                                    // The bounce ray is simulated separately, so this is the only visual feedback at
+                                    // the far point where the reflected bullet stops.
+                                    PushFx(cfg::MAT_METAL, bounceHits[b].position, bounceHits[b].normal);
                                     break;
                                 }
                             }
@@ -3611,8 +3612,9 @@ inline void Apply(Trace& trace, int* count)
                                 break;
                             }
                             if (g::IsBlocking(bounceHits[i])) {
-                                // The main trace already displays the original hit. Do not add a second dust burst
-                                // at the far point where the simulated bounce ray stops.
+                                // The bounce ray is simulated separately, so this is the only visual feedback at the
+                                // far point where the reflected bullet stops.
+                                PushFx(bounceMaterial, bounceHits[i].position, bounceHits[i].normal);
                                 break;
                             }
                         }
