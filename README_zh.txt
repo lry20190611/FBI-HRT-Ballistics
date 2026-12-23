@@ -20,9 +20,11 @@ FBI HRT Ballistics（FBI HRT 弹道学）—— 子弹穿透 / 伤害衰减 / �
 
 功能
 ----
-- 九类材料：wall（墙）、wood（木）、metal（薄金属）、fence（围栏/厚墙）、
-  thickmetal（厚金属）、armorsteel（装甲钢）、human（人体）、block（不可穿透）、pass（从命中列表移除）。
-- 厚金属：普通载具、冰箱等金属家具——很难穿透，只有全威力弹有少量机会。
+- 十类弹道材料外加 block/pass：wall（墙）、wood（木）、metal（薄金属）、fence（围栏/厚墙）、
+  thickmetal（厚金属）、armorsteel（装甲钢）、human（人体）、plastic（塑料家具）、soil（沙袋）、glass（预留玻璃），以及 block（不可穿透）、pass（从命中列表移除）。
+  plastic 的穿透概率/衰减/穿甲衰减沿用 thickmetal，用于冰箱等塑料家具，特效用墙的；soil 沿用 fence，用于沙袋，特效用墙的；
+  glass 预留：穿透概率100%、伤害/穿甲不损失、无特效、不默认归类物品，玻璃音效已接入。未分类阻挡物会播放 soil 音效，但不获得 soil 的穿透能力。
+- 厚金属：普通载具和金属容器——很难穿透，只有全威力弹有少量机会。
 - 装甲钢：坦克、装甲车（militaryvehicle / Humvee）、直升机——完全无法穿透。
 - 围栏只有全威力弹有真实概率（7.62x51 25%）；中间威力弹（7.62x39 等）仅 2%；
   更小的口径完全无法穿透。

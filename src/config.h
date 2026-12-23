@@ -12,7 +12,7 @@
 
 namespace cfg {
 
-enum Material { MAT_WALL = 0, MAT_WOOD = 1, MAT_METAL = 2, MAT_FENCE = 3, MAT_THICKMETAL = 4, MAT_ARMORSTEEL = 5, MAT_HUMAN = 6, MAT_COUNT = 7, MAT_NONE = -1, MAT_PASS = -2 };
+enum Material { MAT_WALL = 0, MAT_WOOD = 1, MAT_METAL = 2, MAT_FENCE = 3, MAT_THICKMETAL = 4, MAT_ARMORSTEEL = 5, MAT_HUMAN = 6, MAT_PLASTIC = 7, MAT_SOIL = 8, MAT_GLASS = 9, MAT_COUNT = 10, MAT_NONE = -1, MAT_PASS = -2 };
 
 enum { MAX_STAGES = 8 };
 
@@ -25,6 +25,11 @@ struct Chances {
 struct Caliber {
     std::string name;
     Chances mat[MAT_COUNT];
+    // Whether the newer material columns were present in this caliber's config block. Missing plastic/soil columns
+    // inherit thickmetal/fence after parsing; glass defaults to 100% penetration.
+    bool hasPlastic = false;
+    bool hasSoil = false;
+    bool hasGlass = false;
     // Human pass-through: per body, in order. "human=vanilla" leaves the game's own flag alone.
     bool humanUsesChance = false;
     Chances human;
@@ -102,7 +107,7 @@ struct SoundSettings {
     float nearMissCrackMinAudibleRadius = 10.0f;
     // Events farther than this from the nearest living friendly prefer the category's _distant group when it exists.
     float distantSoundDistance = 8.0f;
-    // Reserved sound groups (configured and loaded, but not called by any gameplay event yet).
+    // Material sound groups: glass/plastic/soil are active with their MAT_* materials; heavybullet/helRic/water stay reserved.
     std::string glass = "fhb_glass_hit";
     std::string glassDistant = "fhb_glass_distant";
     std::string heavybulletGen = "fhb_heavybullet_gen";
@@ -255,6 +260,9 @@ struct Settings {
         {{45, 25, 12, 12, 12, 12, 12, 12}, 8},  // thick metal
         {{20, 10, 5, 5, 5, 5, 5, 5}, 8},        // armour steel
         {{50, 30, 15, 15, 15, 15, 15, 15}, 8},  // human
+        {{45, 25, 12, 12, 12, 12, 12, 12}, 8},  // plastic (same profile as thick metal)
+        {{70, 50, 30, 30, 30, 30, 30, 30}, 8},  // soil (same profile as fence)
+        {{100, 100, 100, 100, 100, 100, 100, 100}, 8}, // glass: no damage loss
     };
     // Share of the armor-penetration value a bullet keeps after crossing a surface. Same shape as attenuation;
     // when [penetration_attenuation] is absent, the parsed damage attenuation is copied as its initial value.
@@ -266,6 +274,9 @@ struct Settings {
         {{55, 38, 25, 25, 25, 25, 25, 25}, 8},            // thick metal
         {{0, 0, 0, 0, 0, 0, 0, 0}, 8},                    // armour steel
         {{95, 86, 77, 77, 77, 77, 77, 77}, 8},            // human
+        {{55, 38, 25, 25, 25, 25, 25, 25}, 8},            // plastic (same profile as thick metal)
+        {{80, 64, 50, 50, 50, 50, 50, 50}, 8},            // soil (same profile as fence)
+        {{100, 100, 100, 100, 100, 100, 100, 100}, 8},    // glass: no armor-penetration loss
     };
     std::vector<Caliber> calibers;
     std::vector<SurfaceRule> surfaces;
@@ -325,8 +336,12 @@ struct Settings {
         // These are thick cover/barricades and share the thick-wall "fence" material.
         // Check before the generic fence_ fallback: fence_stone is a thick wall, not a fence.
         if (StartsWithIgnoreCase(name, "barricade_concrete") || StartsWithIgnoreCase(name, "low_stone") ||
-            StartsWithIgnoreCase(name, "fence_stone") || StartsWithIgnoreCase(name, "barricade_sack")) {
+            StartsWithIgnoreCase(name, "fence_stone")) {
             return MAT_FENCE;
+        }
+        if (StartsWithIgnoreCase(name, "barricade_sack") || ContainsIgnoreCase(name, "sandbag") ||
+            ContainsIgnoreCase(name, "sand_bag")) {
+            return MAT_SOIL;
         }
         if (StartsWithIgnoreCase(name, "fence_metal") || StartsWithIgnoreCase(name, "fence_chainlink")) {
             return MAT_METAL;
@@ -356,9 +371,19 @@ struct Settings {
             ContainsIgnoreCase(name, "tank")) {
             return MAT_ARMORSTEEL;
         }
-        // Thick metal: ordinary vehicles, garage doors and metal furniture such as fridges.
-        if (StartsWithIgnoreCase(name, "garage_door") || ContainsIgnoreCase(name, "fridge") ||
-            ContainsIgnoreCase(name, "car") || ContainsIgnoreCase(name, "truck") ||
+        // Plastic furniture and appliances (fridges, cabinets, sofas, ...). Explicit [surfaces] rules still win.
+        if (ContainsIgnoreCase(name, "fridge") || ContainsIgnoreCase(name, "freezer") ||
+            ContainsIgnoreCase(name, "cabinet") || ContainsIgnoreCase(name, "cupboard") ||
+            ContainsIgnoreCase(name, "wardrobe") || ContainsIgnoreCase(name, "dresser") ||
+            ContainsIgnoreCase(name, "sofa") || ContainsIgnoreCase(name, "couch") ||
+            ContainsIgnoreCase(name, "armchair") || ContainsIgnoreCase(name, "furniture") ||
+            ContainsIgnoreCase(name, "microwave") || ContainsIgnoreCase(name, "washing_machine") ||
+            ContainsIgnoreCase(name, "dishwasher")) {
+            return MAT_PLASTIC;
+        }
+        // Thick metal: ordinary vehicles, garage doors and metal containers.
+        if (StartsWithIgnoreCase(name, "garage_door") || ContainsIgnoreCase(name, "car") ||
+            ContainsIgnoreCase(name, "truck") ||
             ContainsIgnoreCase(name, "van ") || ContainsIgnoreCase(name, "bus") ||
             ContainsIgnoreCase(name, "vehicle") || ContainsIgnoreCase(name, "container")) {
             return MAT_THICKMETAL;
@@ -573,6 +598,15 @@ inline int ParseMaterialName(const std::string& value)
     if (Settings::EqualsIgnoreCase(value.c_str(), "human")) {
         return MAT_HUMAN;
     }
+    if (Settings::EqualsIgnoreCase(value.c_str(), "plastic") || Settings::EqualsIgnoreCase(value.c_str(), "plastics")) {
+        return MAT_PLASTIC;
+    }
+    if (Settings::EqualsIgnoreCase(value.c_str(), "soil") || Settings::EqualsIgnoreCase(value.c_str(), "sandbag")) {
+        return MAT_SOIL;
+    }
+    if (Settings::EqualsIgnoreCase(value.c_str(), "glass")) {
+        return MAT_GLASS;
+    }
     if (Settings::EqualsIgnoreCase(value.c_str(), "pass") || Settings::EqualsIgnoreCase(value.c_str(), "ignore") ||
         Settings::EqualsIgnoreCase(value.c_str(), "ghost")) {
         return MAT_PASS; // removed from the hit list: neither penetrable nor blocking
@@ -646,7 +680,8 @@ inline bool Parse(const std::string& text, Settings* out)
     out->calibers.clear();
     out->surfaces.clear();
     out->ammo.clear();
-    bool seenPenetrationAttenuation[MAT_COUNT] = {false, false, false, false, false, false, false};
+    bool seenAttenuation[MAT_COUNT] = {};
+    bool seenPenetrationAttenuation[MAT_COUNT] = {};
 
     int lineNumber = 0;
     while (at <= text.size()) {
@@ -882,6 +917,15 @@ inline bool Parse(const std::string& text, Settings* out)
                 ParseChances(value, &out->attenuation[MAT_ARMORSTEEL]);
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "human")) {
                 ParseChances(value, &out->attenuation[MAT_HUMAN]);
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "plastic")) {
+                ParseChances(value, &out->attenuation[MAT_PLASTIC]);
+                seenAttenuation[MAT_PLASTIC] = true;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "soil")) {
+                ParseChances(value, &out->attenuation[MAT_SOIL]);
+                seenAttenuation[MAT_SOIL] = true;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "glass")) {
+                ParseChances(value, &out->attenuation[MAT_GLASS]);
+                seenAttenuation[MAT_GLASS] = true;
             }
             break;
         }
@@ -911,6 +955,15 @@ inline bool Parse(const std::string& text, Settings* out)
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "human")) {
                 ParseChances(value, &out->penetrationAttenuation[MAT_HUMAN]);
                 seenPenetrationAttenuation[MAT_HUMAN] = true;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "plastic")) {
+                ParseChances(value, &out->penetrationAttenuation[MAT_PLASTIC]);
+                seenPenetrationAttenuation[MAT_PLASTIC] = true;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "soil")) {
+                ParseChances(value, &out->penetrationAttenuation[MAT_SOIL]);
+                seenPenetrationAttenuation[MAT_SOIL] = true;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "glass")) {
+                ParseChances(value, &out->penetrationAttenuation[MAT_GLASS]);
+                seenPenetrationAttenuation[MAT_GLASS] = true;
             }
             break;
         }
@@ -953,6 +1006,15 @@ inline bool Parse(const std::string& text, Settings* out)
                     ParseChances(value, &cal.human);
                     cal.humanUsesChance = true;
                 }
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "plastic")) {
+                ParseChances(value, &cal.mat[MAT_PLASTIC]);
+                cal.hasPlastic = true;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "soil")) {
+                ParseChances(value, &cal.mat[MAT_SOIL]);
+                cal.hasSoil = true;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "glass")) {
+                ParseChances(value, &cal.mat[MAT_GLASS]);
+                cal.hasGlass = true;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "limit")) {
                 cal.limit = static_cast<int>(strtol(value.c_str(), nullptr, 10));
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_ap")) {
@@ -1283,11 +1345,20 @@ inline bool Parse(const std::string& text, Settings* out)
         }
     }
 
+    // Older templates/configs predate the plastic/soil/glass columns: inherit the reference profiles.
+    if (!seenAttenuation[MAT_PLASTIC]) out->attenuation[MAT_PLASTIC] = out->attenuation[MAT_THICKMETAL];
+    if (!seenAttenuation[MAT_SOIL]) out->attenuation[MAT_SOIL] = out->attenuation[MAT_FENCE];
     // A new setting file may not have [penetration_attenuation] yet: mirror the parsed damage retention.
     for (int i = 0; i < MAT_COUNT; ++i) {
         if (!seenPenetrationAttenuation[i]) {
             out->penetrationAttenuation[i] = out->attenuation[i];
         }
+    }
+    if (!seenPenetrationAttenuation[MAT_PLASTIC]) {
+        out->penetrationAttenuation[MAT_PLASTIC] = out->penetrationAttenuation[MAT_THICKMETAL];
+    }
+    if (!seenPenetrationAttenuation[MAT_SOIL]) {
+        out->penetrationAttenuation[MAT_SOIL] = out->penetrationAttenuation[MAT_FENCE];
     }
 
     // Second pass: an ammo rule names its caliber group, which may appear later in the file.
@@ -1315,6 +1386,15 @@ inline bool Parse(const std::string& text, Settings* out)
     }
     for (size_t i = 0; i < out->calibers.size(); ++i) {
         out->calibers[i].limit = out->calibers[i].limit < 1 ? out->maxObstacles : out->calibers[i].limit;
+    }
+    for (Caliber& cal : out->calibers) {
+        if (!cal.hasPlastic) cal.mat[MAT_PLASTIC] = cal.mat[MAT_THICKMETAL];
+        if (!cal.hasSoil) cal.mat[MAT_SOIL] = cal.mat[MAT_FENCE];
+        if (!cal.hasGlass) {
+            cal.mat[MAT_GLASS] = Chances{};
+            cal.mat[MAT_GLASS].count = 1;
+            cal.mat[MAT_GLASS].pct[0] = 100;
+        }
     }
     return true;
 }

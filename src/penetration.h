@@ -697,6 +697,19 @@ inline void PlayMaterialSound(int material, const g::Vec3& position, bool afterH
     case cfg::MAT_ARMORSTEEL:
         PlaySoundEvent(SelectDistantSound(s.armorsteel, s.armorsteelDistant, distant), position, volume);
         break;
+    case cfg::MAT_PLASTIC:
+        PlaySoundEvent(SelectDistantSound(s.plastic, s.plasticDistant, distant), position, volume);
+        break;
+    case cfg::MAT_SOIL:
+        PlaySoundEvent(SelectDistantSound(s.soil, s.soilDistant, distant), position, volume);
+        break;
+    case cfg::MAT_GLASS:
+        PlaySoundEvent(SelectDistantSound(s.glass, s.glassDistant, distant), position, volume);
+        break;
+    case cfg::MAT_NONE:
+        // Unclassified blocking props have no ballistic material; use soil exclusively as their impact sound.
+        PlaySoundEvent(SelectDistantSound(s.soil, s.soilDistant, distant), position, volume);
+        break;
     default: break;
     }
 }
@@ -1074,6 +1087,9 @@ inline void PushFx(int material, const g::Vec3& position, const g::Vec3& directi
     }
     if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
         return;
+    }
+    if (material == cfg::MAT_GLASS) {
+        return; // glass is currently a reserved, no-effects material
     }
     FxRequest request{};
     // Thick metal and armor steel share the thin-metal spark effect instead of falling back to Hit_Wall.
@@ -3279,6 +3295,7 @@ inline void Apply(Trace& trace, int* count)
         if (material == cfg::MAT_NONE) {
             // An unregistered solid prop (car, crate, furniture) can still ricochet: resolve the angle here and bounce
             // instead of simply stopping the shot.
+            PlayMaterialSound(material, trace.out[index].position, afterHuman);
             const g::Vec3 bn = trace.out[index].normal;
             const float bnLength = std::sqrt(bn.x * bn.x + bn.y * bn.y + bn.z * bn.z);
             const g::Vec3 bOrigin = shot->hasMuzzle ? shot->muzzle : trace.params.origin;
@@ -3403,7 +3420,9 @@ inline void Apply(Trace& trace, int* count)
             const bool validNormal = normalLength > 0.0001f;
             float ricochetChance = 0.0f;
             float ricochetRoll = 0.0f;
-            const bool bounces = validNormal && RollRicochetForAngle(angle, &ricochetChance, &ricochetRoll);
+            const bool bounces =
+                validNormal && material != cfg::MAT_GLASS &&
+                RollRicochetForAngle(angle, &ricochetChance, &ricochetRoll);
             if (g_config->debug && g_ricochets.load() < 20) {
                 g_api->Log("impact angle %.1f deg on %s (ricochet %.0f%% over %d-%d deg, roll %.3f, normal %.2f)",
                            angle, name ? name : "?", ricochetChance * 100.0f, g_config->ricochetAngle,
@@ -3412,7 +3431,8 @@ inline void Apply(Trace& trace, int* count)
             if (bounces) {
                 // A ricochet kicks up a burst of sparks instead of the single impact puff: three entries spread along
                 // the surface tangent at the hit point, always with the metal effect.
-                const int sparkFx = cfg::MAT_METAL;
+                const int sparkFx =
+                    material == cfg::MAT_PLASTIC || material == cfg::MAT_SOIL ? cfg::MAT_WALL : cfg::MAT_METAL;
                 const g::Vec3 point = trace.out[index].position;
                 g::Vec3 tangent{n.y * d.z - n.z * d.y, n.z * d.x - n.x * d.z, n.x * d.y - n.y * d.x};
                 const float tangentLength =

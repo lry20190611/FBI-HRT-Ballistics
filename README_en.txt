@@ -45,11 +45,17 @@ Features
 
 --------
 
-- Nine materials: wall, wood, metal, fence, thickmetal, armorsteel, human, block (never penetrated) and pass (removed
+- Ten ballistic materials plus block/pass: wall, wood, metal, fence, thickmetal, armorsteel, human, plastic, soil, glass,
 
-  from the hit list).
+  block (never penetrated) and pass (removed from the hit list). Plastic copies the thickmetal profile for fridges and
 
-- Thick metal: ordinary vehicles and metal furniture such as fridges - very hard to penetrate, only full-power rifle
+  plastic furniture and uses wall-style FX; soil copies fence for sandbags and uses wall-style FX; glass is a reserved
+
+  100%-penetration material with no damage/AP loss, no FX and no default entity mapping. Unclassified blocking props
+
+  play the soil impact sound without receiving soil penetration.
+
+- Thick metal: ordinary vehicles and metal containers - very hard to penetrate, only full-power rifle
 
   rounds have a small chance.
 

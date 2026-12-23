@@ -6,7 +6,7 @@ A native [dk2ml](https://github.com/gabrweu/doorkickers-modloader) plugin for **
 
 ## Highlights
 
-- **Materials:** `wall`, `wood`, `metal`, `fence`, `thickmetal`, `armorsteel`, `human`, plus `block` and `pass`.
+- **Materials:** `wall`, `wood`, `metal`, `fence`, `thickmetal`, `armorsteel`, `human`, `plastic`, `soil`, `glass`, plus `block` and `pass`.
 - **Calibers:** per-caliber penetration chances, obstacle limits, damage retention, AP retention, armor gates, and breakage counts. AP/JHP loads get separate families; shotgun loads are split by pellet count.
 - **Armor:** torso/helmet protection arcs, ammunition AP curves, armor-damage reduction, blunt damage, limb fallback, and shield-carrier cover.
 - **Friendly fire:** teammates, civilians/hostages, and HVTs are controlled by separate settings. Other mods' `GOODGUY` units are supported without requiring the same group ID.
@@ -51,13 +51,17 @@ The in-game **Sound** section provides:
 | wall / fence | `fhb_concrete_hit` (distant: `fhb_concrete_distant`) |
 | wood | `fhb_wood_hit` (distant: `fhb_wood_distant`) |
 | metal / thickmetal / armorsteel | `fhb_metal_hit` (distant: `fhb_metal_distant`) |
+| plastic (fridges and plastic furniture) | `fhb_plastic_hit` (distant: `fhb_plastic_distant`) |
+| soil (sandbags) | `fhb_soil_hit` (distant: `fhb_soil_distant`) |
+| glass (reserved material with its sound ready) | `fhb_glass_hit` (distant: `fhb_glass_distant`) |
+| unclassified blocking props | soil sound (`fhb_soil_hit` / `fhb_soil_distant`) |
 | human hit | `fhb_body_hit` (distant: `fhb_body_distant`) |
 | body armor blocked | `fhb_bodyarmor_hit` (distant: `fhb_bodyarmor_distant`) |
 | shield blocked | none from FHB (vanilla shield sound only) |
 | ricochet | `fhb_ricochet` |
 | near miss, all bullets | `fhb_near_miss_whiz` (6 variants) |
 | near miss, audibleSoundRadius ≥ 10 | also class-specific crack (`_9`, `_545`, `_762`, `_shotgun`); crack is queued after 10 ms and the whiz follows after the configured gap |
-| reserved, not called yet | `glass`, `heavybullet_gen`, `hel_ric`, `plastic`, `soil`, `water` (+ their `_distant` groups) |
+| reserved, not called yet | `heavybullet_gen`, `hel_ric`, `water` (+ their `_distant` groups) |
 
 Every value is a sound-library ID. FHB's own sounds are declared in `sounds/fhb_sounds_library.xml` and stored under `sounds/sfx/fhb/`, following the same `<Sound ID="..."><Path name="data/sounds/..."/></Sound>` layout as the game's `data/sounds/sounds_library.xml`. All custom IDs and filenames use the `fhb_` prefix to avoid collisions with vanilla or other mods. The custom WAV files are standard 16-bit PCM, 44.1 kHz stereo, with `fmt` and `data` chunks only (no `LIST` metadata chunk).
 
@@ -66,7 +70,7 @@ Other defaults:
 - `near_miss_radius=1.2` — horizontal distance from the bullet path that counts as a near miss.
 - `near_miss_whiz=fhb_near_miss_whiz`, `near_miss_crack=fhb_near_miss_crack` — every near miss plays the whiz group; `near_miss_crack` is the generic fallback. When the ammo template's `audibleSoundRadius` reaches `near_miss_crack_min_audible_radius=10`, a class-specific crack is queued 10 ms before the whiz: `near_miss_crack_9` for pistol/PDW, `near_miss_crack_545` for small-caliber rifles (5.45/5.56/5.8), `near_miss_crack_762` for larger rifles, `near_miss_crack_shotgun` for shotguns; <10 (or unknown radius) plays only the whiz.
 - `near_miss_volume=1.0` — near-miss whiz volume multiplier. `near_miss_crack_volume=1.0` is an extra crack-only multiplier (total crack volume 1.0x at the default). `near_miss_delay_ms=10` is the base whiz delay for rounds without a crack; `near_miss_crack_delay_ms=10` queues the crack after 10 ms, and `near_miss_crack_gap_ms=10` queues its whiz 10 ms after the crack. Near-miss sounds ignore camera gain (they still follow the friendly-range fade) because they are tied to a nearby friendly.
-- `distant_sound_distance=8.0` — impacts farther than this from the nearest living friendly use the `_distant` group when one exists; 0 disables distant selection. All categories are loaded from the yx sound set; glass, heavybullet_gen, hel_ric, plastic, soil and water are reserved in config/XML but not called by gameplay yet.
+- `distant_sound_distance=8.0` — impacts farther than this from the nearest living friendly use the `_distant` group when one exists; 0 disables distant selection. `plastic` copies the thickmetal penetration/retention profile and uses wall-style FX for fridges and plastic furniture; `soil` copies the fence profile for sandbags and uses wall-style FX; unclassified blocking props play the soil sound without gaining soil penetration. `glass` is reserved only: 100% penetration with no damage/AP loss (attenuation 100, loss 0), no FX, glass sound ready, and no entity is mapped to it by default. `heavybullet_gen`, `hel_ric` and `water` remain reserved.
 - `near_miss_friendly_only=1` — only player-side `GOODGUY` units trigger whiz; civilians, hostages, rescued units, VIP/HVT and enemies do not.
 - `armor_volume=1.0`, `human_volume=1.0` — separate multipliers for the body-armour block and flesh-hit sounds. Hit sounds are triggered from the actual client damage result (armour stopped / penetrated or unarmoured flesh), not from the penetration trace alone.
 - `hit_volume=1.0` — impact multiplier for every armor/flesh hit sound, friendly or enemy. Hit feedback bypasses camera gain. Friendly/squad hit feedback uses `hit_fade_start=8.0` (full volume within 8 m of the nearest living friendly, smoothstep to zero at `friendly_range=30`).

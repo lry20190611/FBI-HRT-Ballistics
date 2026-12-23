@@ -27,6 +27,12 @@ namespace WallPenEditor
         public string Fence = "0";
         public string ThickMetal = "0,0,0,0";
         public string ArmorSteel = "0,0,0,0";
+        public string Plastic = "0,0,0,0";
+        public string Soil = "0,0,0,0";
+        public string Glass = "100";
+        public bool HasPlastic = false;
+        public bool HasSoil = false;
+        public bool HasGlass = false;
         public string WallBreak = "0";
         public string BreakShots = "0";
         public string Human = "vanilla";
@@ -74,6 +80,9 @@ namespace WallPenEditor
         public int AttenThickMetal = 45;
         public int AttenArmorSteel = 20;
         public int AttenHuman = 50;
+        public int AttenPlastic = 45;
+        public int AttenSoil = 70;
+        public int AttenGlass = 100;
         // The full per-layer lists as read from the file; the fields above only show the first value.
         public string AttenWallRaw = "";
         public string AttenWoodRaw = "";
@@ -82,6 +91,9 @@ namespace WallPenEditor
         public string AttenThickMetalRaw = "";
         public string AttenArmorSteelRaw = "";
         public string AttenHumanRaw = "";
+        public string AttenPlasticRaw = "";
+        public string AttenSoilRaw = "";
+        public string AttenGlassRaw = "";
         // Armor penetration kept after crossing a surface. Same shape as the damage attenuation above.
         public int PenAttenWall = 93;
         public int PenAttenWood = 100;
@@ -90,6 +102,9 @@ namespace WallPenEditor
         public int PenAttenThickMetal = 55;
         public int PenAttenArmorSteel = 0;
         public int PenAttenHuman = 95;
+        public int PenAttenPlastic = 55;
+        public int PenAttenSoil = 80;
+        public int PenAttenGlass = 100;
         public string PenAttenWallRaw = "";
         public string PenAttenWoodRaw = "";
         public string PenAttenMetalRaw = "";
@@ -97,6 +112,9 @@ namespace WallPenEditor
         public string PenAttenThickMetalRaw = "";
         public string PenAttenArmorSteelRaw = "";
         public string PenAttenHumanRaw = "";
+        public string PenAttenPlasticRaw = "";
+        public string PenAttenSoilRaw = "";
+        public string PenAttenGlassRaw = "";
         public List<CaliberRow> Calibers = new List<CaliberRow>();
         public List<SurfaceRow> Surfaces = new List<SurfaceRow>();
         public List<AmmoRow> Ammo = new List<AmmoRow>();
@@ -254,6 +272,9 @@ namespace WallPenEditor
                         else if (Eq(key, "thickmetal") || Eq(key, "thick_metal")) { model.AttenThickMetal = FirstInt(value, model.AttenThickMetal); model.AttenThickMetalRaw = value; }
                         else if (Eq(key, "armorsteel") || Eq(key, "armoursteel") || Eq(key, "armor_steel") || Eq(key, "armour_steel")) { model.AttenArmorSteel = FirstInt(value, model.AttenArmorSteel); model.AttenArmorSteelRaw = value; }
                         else if (Eq(key, "human")) { model.AttenHuman = FirstInt(value, model.AttenHuman); model.AttenHumanRaw = value; }
+                        else if (Eq(key, "plastic")) { model.AttenPlastic = FirstInt(value, model.AttenPlastic); model.AttenPlasticRaw = value; }
+                        else if (Eq(key, "soil")) { model.AttenSoil = FirstInt(value, model.AttenSoil); model.AttenSoilRaw = value; }
+                        else if (Eq(key, "glass")) { model.AttenGlass = FirstInt(value, model.AttenGlass); model.AttenGlassRaw = value; }
                         else { model.AttenuationExtras.Add(key + "=" + value); }
                         break;
                     case "penetration_attenuation":
@@ -264,6 +285,9 @@ namespace WallPenEditor
                         else if (Eq(key, "thickmetal") || Eq(key, "thick_metal")) { model.PenAttenThickMetal = FirstInt(value, model.PenAttenThickMetal); model.PenAttenThickMetalRaw = value; }
                         else if (Eq(key, "armorsteel") || Eq(key, "armoursteel") || Eq(key, "armor_steel") || Eq(key, "armour_steel")) { model.PenAttenArmorSteel = FirstInt(value, model.PenAttenArmorSteel); model.PenAttenArmorSteelRaw = value; }
                         else if (Eq(key, "human")) { model.PenAttenHuman = FirstInt(value, model.PenAttenHuman); model.PenAttenHumanRaw = value; }
+                        else if (Eq(key, "plastic")) { model.PenAttenPlastic = FirstInt(value, model.PenAttenPlastic); model.PenAttenPlasticRaw = value; }
+                        else if (Eq(key, "soil")) { model.PenAttenSoil = FirstInt(value, model.PenAttenSoil); model.PenAttenSoilRaw = value; }
+                        else if (Eq(key, "glass")) { model.PenAttenGlass = FirstInt(value, model.PenAttenGlass); model.PenAttenGlassRaw = value; }
                         else { model.PenAttenuationExtras.Add(key + "=" + value); }
                         break;
                     case "surfaces":
@@ -287,6 +311,9 @@ namespace WallPenEditor
                             else if (Eq(key, "fence")) { current.Fence = value; }
                             else if (Eq(key, "thickmetal")) { current.ThickMetal = value; }
                             else if (Eq(key, "armorsteel")) { current.ArmorSteel = value; }
+                            else if (Eq(key, "plastic")) { current.Plastic = value; current.HasPlastic = true; }
+                            else if (Eq(key, "soil")) { current.Soil = value; current.HasSoil = true; }
+                            else if (Eq(key, "glass")) { current.Glass = value; current.HasGlass = true; }
                             else if (Eq(key, "wall_break")) { current.WallBreak = value; }
                             else if (Eq(key, "break_shots")) { current.BreakShots = value; }
                             else if (Eq(key, "human")) { current.Human = value; }
@@ -313,6 +340,19 @@ namespace WallPenEditor
             if (string.IsNullOrEmpty(model.PenAttenThickMetalRaw)) { model.PenAttenThickMetal = model.AttenThickMetal; model.PenAttenThickMetalRaw = model.AttenThickMetalRaw; }
             if (string.IsNullOrEmpty(model.PenAttenArmorSteelRaw)) { model.PenAttenArmorSteel = model.AttenArmorSteel; model.PenAttenArmorSteelRaw = model.AttenArmorSteelRaw; }
             if (string.IsNullOrEmpty(model.PenAttenHumanRaw)) { model.PenAttenHuman = model.AttenHuman; model.PenAttenHumanRaw = model.AttenHumanRaw; }
+            // Older configs predate the new material columns: use the same reference profiles as the plugin.
+            if (string.IsNullOrEmpty(model.AttenPlasticRaw)) { model.AttenPlastic = model.AttenThickMetal; model.AttenPlasticRaw = model.AttenThickMetalRaw; }
+            if (string.IsNullOrEmpty(model.AttenSoilRaw)) { model.AttenSoil = model.AttenFence; model.AttenSoilRaw = model.AttenFenceRaw; }
+            if (string.IsNullOrEmpty(model.AttenGlassRaw)) { model.AttenGlass = 100; model.AttenGlassRaw = "100"; }
+            if (string.IsNullOrEmpty(model.PenAttenPlasticRaw)) { model.PenAttenPlastic = model.PenAttenThickMetal; model.PenAttenPlasticRaw = model.PenAttenThickMetalRaw; }
+            if (string.IsNullOrEmpty(model.PenAttenSoilRaw)) { model.PenAttenSoil = model.PenAttenFence; model.PenAttenSoilRaw = model.PenAttenFenceRaw; }
+            if (string.IsNullOrEmpty(model.PenAttenGlassRaw)) { model.PenAttenGlass = model.AttenGlass; model.PenAttenGlassRaw = model.AttenGlassRaw; }
+            foreach (CaliberRow caliberRow in model.Calibers)
+            {
+                if (!caliberRow.HasPlastic) { caliberRow.Plastic = caliberRow.ThickMetal; }
+                if (!caliberRow.HasSoil) { caliberRow.Soil = caliberRow.Fence; }
+                if (!caliberRow.HasGlass) { caliberRow.Glass = "100"; }
+            }
             return model;
         }
 
@@ -355,6 +395,9 @@ namespace WallPenEditor
             CheckChances(AttenThickMetalRaw, "damage kept thick metal", errors);
             CheckChances(AttenArmorSteelRaw, "damage kept armor steel", errors);
             CheckChances(AttenHumanRaw, "damage kept human", errors);
+            CheckChances(AttenPlasticRaw, "damage kept plastic", errors);
+            CheckChances(AttenSoilRaw, "damage kept soil", errors);
+            CheckChances(AttenGlassRaw, "damage kept glass", errors);
             CheckChances(PenAttenWallRaw, "penetration kept wall", errors);
             CheckChances(PenAttenWoodRaw, "penetration kept wood", errors);
             CheckChances(PenAttenMetalRaw, "penetration kept metal", errors);
@@ -362,6 +405,9 @@ namespace WallPenEditor
             CheckChances(PenAttenThickMetalRaw, "penetration kept thick metal", errors);
             CheckChances(PenAttenArmorSteelRaw, "penetration kept armor steel", errors);
             CheckChances(PenAttenHumanRaw, "penetration kept human", errors);
+            CheckChances(PenAttenPlasticRaw, "penetration kept plastic", errors);
+            CheckChances(PenAttenSoilRaw, "penetration kept soil", errors);
+            CheckChances(PenAttenGlassRaw, "penetration kept glass", errors);
             if (Calibers.Count == 0)
             {
                 errors.Add("There is no caliber group");
@@ -387,6 +433,9 @@ namespace WallPenEditor
                 CheckChances(row.Wood, label + " wood", errors);
                 CheckChances(row.Metal, label + " metal", errors);
                 CheckChances(row.Fence, label + " fence", errors);
+                CheckChances(row.Plastic, label + " plastic", errors);
+                CheckChances(row.Soil, label + " soil", errors);
+                CheckChances(row.Glass, label + " glass", errors);
                 int wallBreak;
                 if (!int.TryParse(row.WallBreak == null ? "" : row.WallBreak.Trim(), out wallBreak) || wallBreak < 0)
                 {
@@ -423,9 +472,10 @@ namespace WallPenEditor
                 }
                 if (material != "wall" && material != "wood" && material != "metal" && material != "fence" &&
                     material != "thickmetal" && material != "armorsteel" && material != "armoursteel" &&
-                    material != "human" && material != "block" && material != "pass")
+                    material != "human" && material != "plastic" && material != "soil" &&
+                    material != "glass" && material != "block" && material != "pass")
                 {
-                    errors.Add("Surface " + surface.Name + ": material must be wall, wood, metal, fence, thickmetal, armorsteel, human, block or pass");
+                    errors.Add("Surface " + surface.Name + ": material must be wall, wood, metal, fence, thickmetal, armorsteel, human, plastic, soil, glass, block or pass");
                 }
             }
             foreach (AmmoRow rule in Ammo)
@@ -494,6 +544,9 @@ namespace WallPenEditor
             text.AppendLine("thickmetal=" + WithFirst(AttenThickMetalRaw, AttenThickMetal));
             text.AppendLine("armorsteel=" + WithFirst(AttenArmorSteelRaw, AttenArmorSteel));
             text.AppendLine("human=" + WithFirst(AttenHumanRaw, AttenHuman));
+            text.AppendLine("plastic=" + WithFirst(AttenPlasticRaw, AttenPlastic));
+            text.AppendLine("soil=" + WithFirst(AttenSoilRaw, AttenSoil));
+            text.AppendLine("glass=" + WithFirst(AttenGlassRaw, AttenGlass));
             foreach (string extra in AttenuationExtras)
             {
                 text.AppendLine(extra);
@@ -508,13 +561,16 @@ namespace WallPenEditor
             text.AppendLine("thickmetal=" + WithFirst(PenAttenThickMetalRaw, PenAttenThickMetal));
             text.AppendLine("armorsteel=" + WithFirst(PenAttenArmorSteelRaw, PenAttenArmorSteel));
             text.AppendLine("human=" + WithFirst(PenAttenHumanRaw, PenAttenHuman));
+            text.AppendLine("plastic=" + WithFirst(PenAttenPlasticRaw, PenAttenPlastic));
+            text.AppendLine("soil=" + WithFirst(PenAttenSoilRaw, PenAttenSoil));
+            text.AppendLine("glass=" + WithFirst(PenAttenGlassRaw, PenAttenGlass));
             foreach (string extra in PenAttenuationExtras)
             {
                 text.AppendLine(extra);
             }
             text.AppendLine();
             text.AppendLine("[surfaces]");
-            text.AppendLine("; entity template name = material (wall, wood, metal, fence, block)");
+            text.AppendLine("; entity template name = material (wall, wood, metal, fence, thickmetal, armorsteel, human, plastic, soil, glass, block, pass)");
             foreach (SurfaceRow surface in Surfaces)
             {
                 string material = (surface.Material == null ? "wall" : surface.Material.Trim().ToLowerInvariant());
@@ -544,6 +600,9 @@ namespace WallPenEditor
                 text.AppendLine("wall_break=" + row.WallBreak.Trim());
                 text.AppendLine("break_shots=" + (row.BreakShots == null ? "0" : row.BreakShots.Trim()));
                 text.AppendLine("human=" + row.Human.Trim());
+                text.AppendLine("plastic=" + (row.Plastic == null ? "0,0,0,0" : row.Plastic.Trim()));
+                text.AppendLine("soil=" + (row.Soil == null ? "0,0,0,0" : row.Soil.Trim()));
+                text.AppendLine("glass=" + (row.Glass == null ? "100" : row.Glass.Trim()));
                 text.AppendLine("limit=" + row.Limit.ToString());
                 text.AppendLine("armor_ap=" + (row.ArmorAp == null ? "0" : row.ArmorAp.Trim()));
                 if (!row.Enabled)
@@ -585,6 +644,9 @@ namespace WallPenEditor
         private readonly TextBox _fenceChances = new TextBox();
         private readonly TextBox _thickMetalChances = new TextBox();
         private readonly TextBox _armorSteelChances = new TextBox();
+        private readonly TextBox _plasticChances = new TextBox();
+        private readonly TextBox _soilChances = new TextBox();
+        private readonly TextBox _glassChances = new TextBox();
         private readonly TextBox _wallBreak = new TextBox();
         private readonly TextBox _breakShots = new TextBox();
         private readonly TextBox _humanChances = new TextBox();
@@ -614,6 +676,9 @@ namespace WallPenEditor
         private readonly TextBox _attenThickMetal = new TextBox();
         private readonly TextBox _attenArmorSteel = new TextBox();
         private readonly TextBox _attenHuman = new TextBox();
+        private readonly TextBox _attenPlastic = new TextBox();
+        private readonly TextBox _attenSoil = new TextBox();
+        private readonly TextBox _attenGlass = new TextBox();
         private readonly TextBox _penAttenWall = new TextBox();
         private readonly TextBox _penAttenWood = new TextBox();
         private readonly TextBox _penAttenMetal = new TextBox();
@@ -621,6 +686,9 @@ namespace WallPenEditor
         private readonly TextBox _penAttenThickMetal = new TextBox();
         private readonly TextBox _penAttenArmorSteel = new TextBox();
         private readonly TextBox _penAttenHuman = new TextBox();
+        private readonly TextBox _penAttenPlastic = new TextBox();
+        private readonly TextBox _penAttenSoil = new TextBox();
+        private readonly TextBox _penAttenGlass = new TextBox();
         private readonly Label _status = new Label();
 
         private const string HelpText =
@@ -632,9 +700,12 @@ namespace WallPenEditor
             "    wood       - wooden doors, planks, furniture\r\n" +
             "    metal      - thin metal doors, gates and grates\r\n" +
             "    fence      - thicker fence collision boxes\r\n" +
-            "    thickmetal - ordinary vehicles, garage doors, fridges\r\n" +
+            "    thickmetal - ordinary vehicles and garage doors\r\n" +
             "    armorsteel - tanks, armoured vehicles, helicopters\r\n" +
             "    human      - a body a shot may pass through (see Human below)\r\n" +
+            "    plastic    - fridges and other plastic furniture/appliances\r\n" +
+            "    soil       - sandbags; uses the fence-like penetration profile\r\n" +
+            "    glass      - reserved: passes through with no damage/AP loss and no FX (no entities mapped by default)\r\n" +
             "    block      - an entity that stops bullets and is never penetrated\r\n" +
             "    pass       - an entity removed from the hit list (window frames, trim)\r\n" +
             "  Any entity the game builds can be listed, not only walls and doors.\r\n" +
@@ -917,12 +988,12 @@ namespace WallPenEditor
             grid.Dock = DockStyle.Fill;
             grid.Padding = new Padding(4);
             grid.ColumnCount = 4;
-            grid.RowCount = 9;
+            grid.RowCount = 11;
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            for (int row = 0; row < 8; ++row)
+            for (int row = 0; row < 10; ++row)
             {
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             }
@@ -979,14 +1050,22 @@ namespace WallPenEditor
             grid.Controls.Add(breakHint, 2, 7);
             grid.SetColumnSpan(breakHint, 2);
 
+            AddCaliberField(grid, "Plastic chances", _plasticChances, 0, 8, 1);
+            AddCaliberField(grid, "Soil chances", _soilChances, 2, 8, 1);
+            _plasticChances.TextChanged += delegate { PushCaliberFields(); };
+            _soilChances.TextChanged += delegate { PushCaliberFields(); };
+
+            AddCaliberField(grid, "Glass chances", _glassChances, 0, 9, 1);
+            _glassChances.TextChanged += delegate { PushCaliberFields(); };
+
             Label hint = new Label();
             hint.AutoSize = false;
             hint.Dock = DockStyle.Fill;
             hint.Text = "Chances are per crossed surface of that material, e.g. 40,20 = 40% at the first surface, then 20% at the second.\r\n" +
-                        "Human: a percentage per body, or \"vanilla\" to keep the game's own behavior. Thick metal and armor steel use their own lists.\r\n" +
+                        "Human: a percentage per body, or \"vanilla\" to keep the game's own behavior. Plastic mirrors thick metal; soil mirrors fence; glass defaults to 100% penetration with no loss.\r\n" +
                         "Wall breach hits / wood break shots: shots needed to cut a wall hole or break a wooden door; 0 disables it.";
             hint.ForeColor = Color.DimGray;
-            grid.Controls.Add(hint, 0, 8);
+            grid.Controls.Add(hint, 0, 10);
             grid.SetColumnSpan(hint, 4);
 
             right.Controls.Add(grid);
@@ -1112,7 +1191,7 @@ namespace WallPenEditor
             hint.Dock = DockStyle.Fill;
             hint.Margin = new Padding(8, 0, 8, 0);
             hint.Text = "Name = the game's entity template name (for example Wall, door_wood_01, door_metal_sheet, or a human template).\r\n" +
-                        "Material = wall, wood, metal, fence, thickmetal, armorsteel, human, block (never penetrated) or pass (removed from the hit list).";
+                        "Material = wall, wood, metal, fence, thickmetal, armorsteel, human, plastic, soil, glass, block (never penetrated) or pass (removed from the hit list).";
 
             layout.Controls.Add(filter, 0, 0);
             layout.Controls.Add(_surfaceGrid, 0, 1);
@@ -1126,7 +1205,7 @@ namespace WallPenEditor
             string selected = _surfaceMaterialFilter.SelectedItem as string;
             string[] materials = {
                 "All materials", "wall", "wood", "metal", "fence", "thickmetal", "armorsteel",
-                "human", "block", "pass", SurfaceRow.UnboundMaterial
+                "human", "plastic", "soil", "glass", "block", "pass", SurfaceRow.UnboundMaterial
             };
             _surfaceMaterialFilter.BeginUpdate();
             _surfaceMaterialFilter.Items.Clear();
@@ -1582,6 +1661,9 @@ namespace WallPenEditor
             AddRow(grid, "Damage kept: thick metal (%)", _attenThickMetal, false);
             AddRow(grid, "Damage kept: armor steel (%)", _attenArmorSteel, false);
             AddRow(grid, "Damage kept: human (%)", _attenHuman, false);
+            AddRow(grid, "Damage kept: plastic (%)", _attenPlastic, false);
+            AddRow(grid, "Damage kept: soil (%)", _attenSoil, false);
+            AddRow(grid, "Damage kept: glass (%)", _attenGlass, false);
             AddRow(grid, "Penetration attenuation", null, true);
             AddRow(grid, "Penetration kept: wall (%)", _penAttenWall, false);
             AddRow(grid, "Penetration kept: wood (%)", _penAttenWood, false);
@@ -1590,6 +1672,9 @@ namespace WallPenEditor
             AddRow(grid, "Penetration kept: thick metal (%)", _penAttenThickMetal, false);
             AddRow(grid, "Penetration kept: armor steel (%)", _penAttenArmorSteel, false);
             AddRow(grid, "Penetration kept: human (%)", _penAttenHuman, false);
+            AddRow(grid, "Penetration kept: plastic (%)", _penAttenPlastic, false);
+            AddRow(grid, "Penetration kept: soil (%)", _penAttenSoil, false);
+            AddRow(grid, "Penetration kept: glass (%)", _penAttenGlass, false);
             // Keep a filler row at the bottom; TableLayoutPanel otherwise stretches the last real row and moves
             // its centred label far below its numeric field.
             grid.RowCount = grid.RowStyles.Count + 1;
@@ -1737,6 +1822,9 @@ namespace WallPenEditor
             SetListField(_attenThickMetal, _model.AttenThickMetalRaw, _model.AttenThickMetal);
             SetListField(_attenArmorSteel, _model.AttenArmorSteelRaw, _model.AttenArmorSteel);
             SetListField(_attenHuman, _model.AttenHumanRaw, _model.AttenHuman);
+            SetListField(_attenPlastic, _model.AttenPlasticRaw, _model.AttenPlastic);
+            SetListField(_attenSoil, _model.AttenSoilRaw, _model.AttenSoil);
+            SetListField(_attenGlass, _model.AttenGlassRaw, _model.AttenGlass);
             SetListField(_penAttenWall, _model.PenAttenWallRaw, _model.PenAttenWall);
             SetListField(_penAttenWood, _model.PenAttenWoodRaw, _model.PenAttenWood);
             SetListField(_penAttenMetal, _model.PenAttenMetalRaw, _model.PenAttenMetal);
@@ -1744,6 +1832,9 @@ namespace WallPenEditor
             SetListField(_penAttenThickMetal, _model.PenAttenThickMetalRaw, _model.PenAttenThickMetal);
             SetListField(_penAttenArmorSteel, _model.PenAttenArmorSteelRaw, _model.PenAttenArmorSteel);
             SetListField(_penAttenHuman, _model.PenAttenHumanRaw, _model.PenAttenHuman);
+            SetListField(_penAttenPlastic, _model.PenAttenPlasticRaw, _model.PenAttenPlastic);
+            SetListField(_penAttenSoil, _model.PenAttenSoilRaw, _model.PenAttenSoil);
+            SetListField(_penAttenGlass, _model.PenAttenGlassRaw, _model.PenAttenGlass);
 
             _caliberList.Items.Clear();
             foreach (CaliberRow row in _model.Calibers)
@@ -1798,6 +1889,9 @@ namespace WallPenEditor
             _fenceChances.Enabled = has;
             _thickMetalChances.Enabled = has;
             _armorSteelChances.Enabled = has;
+            _plasticChances.Enabled = has;
+            _soilChances.Enabled = has;
+            _glassChances.Enabled = has;
             _wallBreak.Enabled = has;
             _breakShots.Enabled = has;
             _humanChances.Enabled = has;
@@ -1817,6 +1911,9 @@ namespace WallPenEditor
             _fenceChances.Text = row.Fence;
             _thickMetalChances.Text = row.ThickMetal;
             _armorSteelChances.Text = row.ArmorSteel;
+            _plasticChances.Text = row.Plastic;
+            _soilChances.Text = row.Soil;
+            _glassChances.Text = row.Glass;
             _wallBreak.Text = row.WallBreak;
             _breakShots.Text = row.BreakShots;
             _humanChances.Text = row.Human;
@@ -1844,6 +1941,9 @@ namespace WallPenEditor
             row.Fence = _fenceChances.Text;
             row.ThickMetal = _thickMetalChances.Text;
             row.ArmorSteel = _armorSteelChances.Text;
+            row.Plastic = _plasticChances.Text;
+            row.Soil = _soilChances.Text;
+            row.Glass = _glassChances.Text;
             row.WallBreak = _wallBreak.Text;
             row.BreakShots = _breakShots.Text;
             row.Human = _humanChances.Text;
@@ -2054,6 +2154,9 @@ namespace WallPenEditor
             ReadListField(_attenThickMetal, out _model.AttenThickMetalRaw, out _model.AttenThickMetal);
             ReadListField(_attenArmorSteel, out _model.AttenArmorSteelRaw, out _model.AttenArmorSteel);
             ReadListField(_attenHuman, out _model.AttenHumanRaw, out _model.AttenHuman);
+            ReadListField(_attenPlastic, out _model.AttenPlasticRaw, out _model.AttenPlastic);
+            ReadListField(_attenSoil, out _model.AttenSoilRaw, out _model.AttenSoil);
+            ReadListField(_attenGlass, out _model.AttenGlassRaw, out _model.AttenGlass);
             ReadListField(_penAttenWall, out _model.PenAttenWallRaw, out _model.PenAttenWall);
             ReadListField(_penAttenWood, out _model.PenAttenWoodRaw, out _model.PenAttenWood);
             ReadListField(_penAttenMetal, out _model.PenAttenMetalRaw, out _model.PenAttenMetal);
@@ -2061,6 +2164,9 @@ namespace WallPenEditor
             ReadListField(_penAttenThickMetal, out _model.PenAttenThickMetalRaw, out _model.PenAttenThickMetal);
             ReadListField(_penAttenArmorSteel, out _model.PenAttenArmorSteelRaw, out _model.PenAttenArmorSteel);
             ReadListField(_penAttenHuman, out _model.PenAttenHumanRaw, out _model.PenAttenHuman);
+            ReadListField(_penAttenPlastic, out _model.PenAttenPlasticRaw, out _model.PenAttenPlastic);
+            ReadListField(_penAttenSoil, out _model.PenAttenSoilRaw, out _model.PenAttenSoil);
+            ReadListField(_penAttenGlass, out _model.PenAttenGlassRaw, out _model.PenAttenGlass);
             _model.Surfaces = new List<SurfaceRow>(_surfaceRows);
             _model.Ammo = new List<AmmoRow>(_ammoRows);
 
