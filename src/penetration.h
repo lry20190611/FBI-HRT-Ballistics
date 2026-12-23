@@ -3228,6 +3228,45 @@ inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g:
     }
 }
 
+inline g::Vec3 ReferenceShotDirection(const Shot* shot, const Trace& trace, const g::Vec3& hitPoint)
+{
+    const g::Vec3 origin = shot && shot->hasMuzzle ? shot->muzzle : trace.params.origin;
+    g::Vec3 dir{hitPoint.x - origin.x, hitPoint.y - origin.y, hitPoint.z - origin.z};
+    float len2 = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+    if (!(len2 > 0.000001f)) {
+        dir = trace.params.unitDir;
+        len2 = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+    }
+    if (!(len2 > 0.000001f)) {
+        return g::Vec3{0.0f, 0.0f, 0.0f};
+    }
+    const float inv = 1.0f / std::sqrt(len2);
+    return g::Vec3{dir.x * inv, dir.y * inv, dir.z * inv};
+}
+
+inline void PushBlockedImpactFx(Shot* shot, const Trace& trace, int index, int material)
+{
+    g::Vec3 point = trace.out[index].position;
+    g::Vec3 normal = trace.out[index].normal;
+    const g::Vec3 incoming = ReferenceShotDirection(shot, trace, point);
+    if (!(incoming.x * incoming.x + incoming.y * incoming.y + incoming.z * incoming.z > 0.5f)) {
+        PushFx(material, point, normal);
+        return;
+    }
+    // Entry-side effects face back along the shot, mirrored from the exit direction. The outward normal is only
+    // used to lift the spawn position off the surface.
+    if (normal.x * incoming.x + normal.y * incoming.y + normal.z * incoming.z > 0.0f) {
+        normal = g::Vec3{-normal.x, -normal.y, -normal.z};
+    }
+    const float nl = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+    if (nl > 0.0001f) {
+        point.x += normal.x / nl * 0.015f;
+        point.y += normal.y / nl * 0.015f;
+        point.z += normal.z / nl * 0.015f;
+    }
+    PushFx(material, point, g::Vec3{-incoming.x, -incoming.y, -incoming.z});
+}
+
 inline void Apply(Trace& trace, int* count)
 {
     Shot* shot = trace.shot;
@@ -3329,7 +3368,21 @@ inline void Apply(Trace& trace, int* count)
                 }
                 if (bounces) {
                     const g::Vec3 bPoint = trace.out[index].position;
-                    PushFx(cfg::MAT_METAL, bPoint, bn);
+                    const float fxDn = dx * ux + dy * uy + dz * uz;
+                    g::Vec3 fxDir{dx - 2.0f * fxDn * ux, dy - 2.0f * fxDn * uy, dz - 2.0f * fxDn * uz};
+                    const float fxLength =
+                        std::sqrt(fxDir.x * fxDir.x + fxDir.y * fxDir.y + fxDir.z * fxDir.z);
+                    if (fxLength > 0.0001f) {
+                        fxDir.x /= fxLength;
+                        fxDir.y /= fxLength;
+                        fxDir.z /= fxLength;
+                    } else {
+                        fxDir = g::Vec3{ux, uy, uz};
+                    }
+                    PushFx(cfg::MAT_METAL,
+                           g::Vec3{bPoint.x + fxDir.x * 0.015f, bPoint.y + fxDir.y * 0.015f,
+                                   bPoint.z + fxDir.z * 0.015f},
+                           fxDir);
                     PlaySoundEvent(g_config->sounds.ricochet, bPoint);
                     if (g_config->ricochetDamage) {
                         const float dn = dx * ux + dy * uy + dz * uz;
@@ -3375,7 +3428,8 @@ inline void Apply(Trace& trace, int* count)
                                     break;
                                 }
                                 if (g::IsBlocking(bounceHits[b])) {
-                                    PushFx(cfg::MAT_METAL, bounceHits[b].position, bounceHits[b].normal);
+                                    PushFx(cfg::MAT_METAL, bounceHits[b].position,
+                                           g::Vec3{-bounced.x, -bounced.y, -bounced.z});
                                     break;
                                 }
                             }
@@ -3440,33 +3494,44 @@ inline void Apply(Trace& trace, int* count)
                 // because it is forced to pass through, and PushFx itself also rejects MAT_GLASS.
                 const int sparkFx = cfg::MAT_METAL;
                 const g::Vec3 point = trace.out[index].position;
+                const float reflectDn = d.x * nx + d.y * ny + d.z * nz;
+                g::Vec3 ricochetDir{d.x - 2.0f * reflectDn * nx, d.y - 2.0f * reflectDn * ny,
+                                    d.z - 2.0f * reflectDn * nz};
+                const float reflectLength =
+                    std::sqrt(ricochetDir.x * ricochetDir.x + ricochetDir.y * ricochetDir.y +
+                              ricochetDir.z * ricochetDir.z);
+                const bool hasReflected = reflectLength > 0.0001f;
+                if (hasReflected) {
+                    ricochetDir.x /= reflectLength;
+                    ricochetDir.y /= reflectLength;
+                    ricochetDir.z /= reflectLength;
+                }
+                // Ricochet sparks follow the reflected outgoing ray; the reference point for the incoming ray is
+                // the muzzle (or the trace origin) used above.
+                const g::Vec3 fxDir = hasReflected ? ricochetDir : g::Vec3{nx, ny, nz};
+                const g::Vec3 fxBase{point.x + fxDir.x * 0.015f, point.y + fxDir.y * 0.015f,
+                                     point.z + fxDir.z * 0.015f};
                 g::Vec3 tangent{n.y * d.z - n.z * d.y, n.z * d.x - n.x * d.z, n.x * d.y - n.y * d.x};
                 const float tangentLength =
                     std::sqrt(tangent.x * tangent.x + tangent.y * tangent.y + tangent.z * tangent.z);
-                PushFx(sparkFx, point, n);
+                PushFx(sparkFx, fxBase, fxDir);
                 PlaySoundEvent(g_config->sounds.ricochet, point);
                 if (tangentLength > 0.0001f) {
                     tangent.x /= tangentLength;
                     tangent.y /= tangentLength;
                     tangent.z /= tangentLength;
                     PushFx(sparkFx,
-                           g::Vec3{point.x + tangent.x * 0.07f, point.y + tangent.y * 0.07f, point.z + tangent.z * 0.07f},
-                           n);
+                           g::Vec3{fxBase.x + tangent.x * 0.07f, fxBase.y + tangent.y * 0.07f,
+                                   fxBase.z + tangent.z * 0.07f},
+                           fxDir);
                     PushFx(sparkFx,
-                           g::Vec3{point.x - tangent.x * 0.07f, point.y - tangent.y * 0.07f, point.z - tangent.z * 0.07f},
-                           n);
+                           g::Vec3{fxBase.x - tangent.x * 0.07f, fxBase.y - tangent.y * 0.07f,
+                                   fxBase.z - tangent.z * 0.07f},
+                           fxDir);
                 }
                 // Real ricochet: continue along the reflected direction as our own ray and deal damage there.
-                if (g_config->ricochetDamage) {
-                    const float dn = d.x * nx + d.y * ny + d.z * nz;
-                    g::Vec3 bounced{d.x - 2.0f * dn * nx, d.y - 2.0f * dn * ny, d.z - 2.0f * dn * nz};
-                    const float bounceLength =
-                        std::sqrt(bounced.x * bounced.x + bounced.y * bounced.y + bounced.z * bounced.z);
-                    if (bounceLength > 0.0001f) {
-                        bounced.x /= bounceLength;
-                        bounced.y /= bounceLength;
-                        bounced.z /= bounceLength;
-                        bounced = JitterRicochetDirection(bounced, g::Vec3{nx, ny, nz});
+                if (g_config->ricochetDamage && hasReflected) {
+                    g::Vec3 bounced = JitterRicochetDirection(ricochetDir, g::Vec3{nx, ny, nz});
                         g::RaycastParams params = trace.params;
                         params.origin = g::Vec3{point.x + bounced.x * 0.03f, point.y + bounced.y * 0.03f,
                                                 point.z + bounced.z * 0.03f};
@@ -3504,11 +3569,11 @@ inline void Apply(Trace& trace, int* count)
                                 break;
                             }
                             if (g::IsBlocking(bounceHits[i])) {
-                                PushFx(bounceMaterial, bounceHits[i].position, bounceHits[i].normal);
+                                PushFx(bounceMaterial, bounceHits[i].position,
+                                       g::Vec3{-bounced.x, -bounced.y, -bounced.z});
                                 break;
                             }
                         }
-                    }
                 }
                 ++shot->obstacles;
                 if (g_ricochets.fetch_add(1) < 12) {
@@ -3556,7 +3621,7 @@ inline void Apply(Trace& trace, int* count)
         }
         if (chance <= 0) {
             // A blocked hit still shows the impact: the round struck the surface and stopped.
-            PushFx(material, trace.out[index].position, trace.out[index].normal);
+            PushBlockedImpactFx(shot, trace, index, material);
             PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance is 0 for this caliber");
             break;
@@ -3565,7 +3630,7 @@ inline void Apply(Trace& trace, int* count)
         if (chance < 100 && RollPercent() >= chance) {
             Debug("blocked by %s (stage %d, %d%%)", name ? name : "?", depth + 1, chance);
             // The round stopped on the surface: play the material's impact so a blocked hit is visible.
-            PushFx(material, trace.out[index].position, trace.out[index].normal);
+            PushBlockedImpactFx(shot, trace, index, material);
             PlayMaterialSound(material, trace.out[index].position, afterHuman);
             TraceReport(trace, *count, "chance roll failed");
             *count = index + 1; // nothing behind the surface is reachable any more
