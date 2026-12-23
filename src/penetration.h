@@ -3696,7 +3696,16 @@ inline void Apply(Trace& trace, int* count)
         g::Vec3 exit{};
         if (!PassWall(trace, count, index, &exit)) {
             Debug("could not trace past %s at %.2f", name ? name : "?", entryDistance);
+            static std::atomic<long> outerBlockedLog{0};
+            if (g_api && outerBlockedLog.fetch_add(1) < 8) {
+                g_api->Log("blocked at %s %.2f m: could not trace past the surface (no exit hit behind it)",
+                           name ? name : "?", entryDistance);
+            }
             TraceReport(trace, *count, "could not trace past the surface");
+            // An outer map wall may have no collision geometry behind its entry face. PassWall cannot find an exit
+            // point there, so keep the round stopped and show the same entry feedback as any other blocked hit.
+            PushBlockedImpactFx(shot, trace, index, material);
+            PlayMaterialSound(material, entryPoint, afterHuman);
             break;
         }
         // Visible effect on both faces of the surface, using the game's own hit particles.
