@@ -1051,7 +1051,7 @@ enum { MAX_TRACERS = 64 };
 struct TracerRequest {
     void* templ;
     g::Vec3 start;
-    g::Vec3 end;
+    g::Vec3 direction;
 };
 inline TracerRequest g_tracers[MAX_TRACERS];
 inline int g_tracerCount = 0;
@@ -1115,12 +1115,12 @@ inline void PushFx(int material, const g::Vec3& position, const g::Vec3& directi
     g_fx[g_fxCount++] = request;
 }
 
-inline void PushTracer(void* templ, const g::Vec3& start, const g::Vec3& end)
+inline void PushTracer(void* templ, const g::Vec3& start, const g::Vec3& direction)
 {
     if (!templ || g_tracerCount >= MAX_TRACERS) {
         return;
     }
-    g_tracers[g_tracerCount++] = TracerRequest{templ, start, end};
+    g_tracers[g_tracerCount++] = TracerRequest{templ, start, direction};
 }
 
 struct RawParticleSystemId {
@@ -1128,7 +1128,7 @@ struct RawParticleSystemId {
     uint16_t generation;
 };
 
-inline bool SpawnNativeTracer(void* renderer, void* templ, const g::Vec3& start, const g::Vec3& end)
+inline bool SpawnNativeTracer(void* renderer, void* templ, const g::Vec3& start, const g::Vec3& direction)
 {
     if (!renderer || !templ || !g::CreateParticles.Resolved() || !g::SetTracersTransform.Resolved() ||
         !g::GameRenderer_particlesPool.Resolved()) {
@@ -1145,7 +1145,8 @@ inline bool SpawnNativeTracer(void* renderer, void* templ, const g::Vec3& start,
     if (!particle || dk2ml::At<uint16_t>(particle, 0xD8) != id.generation) {
         return false;
     }
-    g::SetTracersTransform(particle, start, end);
+    // The second Vector3 is a direction (normalized inside SetTracersTransform), not an end point.
+    g::SetTracersTransform(particle, start, direction);
     return true;
 }
 
@@ -1168,7 +1169,7 @@ inline void SpawnPendingFx()
         for (int i = 0; i < tracerCount; ++i) {
             const TracerRequest& tracer = g_tracers[i];
             if (tracer.templ) {
-                SpawnNativeTracer(renderer, tracer.templ, tracer.start, tracer.end);
+                SpawnNativeTracer(renderer, tracer.templ, tracer.start, tracer.direction);
             }
         }
     }
@@ -3553,16 +3554,7 @@ inline void Apply(Trace& trace, int* count)
                                 found = DetectEnemyVipPath(bounceTrace, found, true);
                             }
                             if (shot->tracerTemplate && g_config->ricochetTracer) {
-                                g::Vec3 tracerEnd{params.origin.x + bounced.x * params.distance,
-                                                  params.origin.y + bounced.y * params.distance,
-                                                  params.origin.z + bounced.z * params.distance};
-                                for (int k = 0; k < found; ++k) {
-                                    if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
-                                        tracerEnd = bounceHits[k].position;
-                                        break;
-                                    }
-                                }
-                                PushTracer(shot->tracerTemplate, bPoint, tracerEnd);
+                                PushTracer(shot->tracerTemplate, params.origin, bounced);
                             }
                             for (int b = 0; b < found; ++b) {
                                 if (!bounceHits[b].entity) {
@@ -3692,16 +3684,7 @@ inline void Apply(Trace& trace, int* count)
                             found = DetectEnemyVipPath(bounceTrace, found, true);
                         }
                         if (shot->tracerTemplate && g_config->ricochetTracer) {
-                            g::Vec3 tracerEnd{params.origin.x + bounced.x * params.distance,
-                                              params.origin.y + bounced.y * params.distance,
-                                              params.origin.z + bounced.z * params.distance};
-                            for (int k = 0; k < found; ++k) {
-                                if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
-                                    tracerEnd = bounceHits[k].position;
-                                    break;
-                                }
-                            }
-                            PushTracer(shot->tracerTemplate, point, tracerEnd);
+                            PushTracer(shot->tracerTemplate, params.origin, bounced);
                         }
                         for (int i = 0; i < found; ++i) {
                             if (!bounceHits[i].entity) {
