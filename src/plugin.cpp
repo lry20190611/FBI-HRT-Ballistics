@@ -1131,8 +1131,18 @@ void OnFrame(const DK2ML_Event* event, void*)
     if (event) {
         pen::OnGameFrame();
     }
-    if (!event || event->newState != g::StateRunning.Get()) {
+    if (!event) {
         return;
+    }
+    const bool replaying = g_api && dk2ml::IsReplaying(g_api);
+    if (event->newState != g::StateRunning.Get() && !replaying) {
+        return;
+    }
+    if (replaying) {
+        static std::atomic<long> replayLog{0};
+        if (replayLog.fetch_add(1) == 0 && g_api) {
+            g_api->Log("replaying: FHB frame FX path active (state=%lld)", static_cast<long long>(event->newState));
+        }
     }
     pen::SpawnPendingFx();
     pen::FlushDelayedHitSounds();

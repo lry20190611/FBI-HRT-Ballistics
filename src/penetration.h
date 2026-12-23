@@ -1183,6 +1183,11 @@ inline int SpawnFxPre(DK2ML_Regs* regs, void*)
     if (g_ownFxSpawn || !g_config || !g_config->effects) {
         return DK2ML_CALL_ORIGINAL;
     }
+    // Only hide a native hit particle when FHB has queued a replacement in this frame. This keeps replay (where the
+    // plugin simulation may not rerun) from suppressing native effects and leaving nothing visible.
+    if (g_fxCount <= 0) {
+        return DK2ML_CALL_ORIGINAL;
+    }
     if (!g::ParticleTemplate.Resolved() || !g::g_pObjectLibrary.Resolved()) {
         return DK2ML_CALL_ORIGINAL;
     }
