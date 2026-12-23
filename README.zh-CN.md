@@ -78,7 +78,7 @@
 - `ricochet_damage_fraction=0.5`、`ricochet_penetration_fraction=0.5`：跳弹直接命中造成50%伤害，并使用该发子弹有效穿甲的50%。跳弹命中人体现在走正常的护甲/伤害结算（包括友伤），不再使用旧的按护甲等级直接拦截的静态预检查。
 - `ricochet_crit_chance=1.0`：所有跳弹直接命中都有1%暴击率。`ricochet_angle_jitter_deg=2.0`：反射方向在任意径向做±2°的二维锥形随机散布（两个互相垂直的轴，X/Y/Z都会变化，不再只是上下角度），避免连续跳弹总是落在完全相同的位置；会钻回墙面一侧的样本会被拒绝（设为0关闭随机偏转）。
 - `ricochet_angle=45`、`ricochet_angle_max=85`：命中方向与表面法线的夹角 ≤45° 时跳弹概率0%，从45°到85°线性升高到100%，≥85°必定跳弹。每次命中掷一次随机数；调试日志会显示概率和骰值。
-- `ricochet_material_<name>`（wall、wood、metal、fence、thickmetal、armorsteel、human、plastic、soil、glass）：按材质调整跳弹概率，数值为百分点，在角度曲线算出的概率上加减后限制在0–100%。现有45–85°曲线作为金属基准，`metal`、`thickmetal`、`armorsteel` 的修正均为0；其他材质未配置时默认0。例如 `ricochet_material_wood=-20` 表示在曲线概率上减20个百分点。
+- `ricochet_material_<name>`（wall、wood、metal、fence、thickmetal、armorsteel、human、plastic、soil、glass）：按材质调整跳弹概率，数值为百分点，在角度曲线算出的概率上加减后限制在0–100%。现有45–85°曲线作为金属基准，`metal`、`thickmetal`、`armorsteel` 的修正均为0。默认调整：`wall=-5`、`wood=-40`、`fence=-20`、`plastic=-25`、`soil=-60`；`human` 使用人体护甲路径，`glass` 永不跳弹，因此均为0。例如 60° 时金属基准为37.5%，`wood=-40` 后为0%，`plastic=-25` 后为12.5%。
 - 被护甲挡住的钝伤会把客户端伤害副本清零，防止原版游戏生成穿透/飙血粒子；服务器已结算的钝伤血量不变。Triview 兼容模式的只读声音监听也会执行同样的抑制。
 - 护甲钝伤公式：`钝伤基础伤害 × blunt_throughput × 钝伤倍率 × max(0, 1 − ratio × (1 − minFactor)) × clamp(有效AP / 护甲阈值, 0, 1)`，其中 `ratio = max(0, 护甲阈值 / 参考最大值)`（不把上限截到 1），`minFactor` 只在 `钝伤基础伤害 >= blunt_heavy_damage_threshold` 时取 `blunt_min_factor`，否则为 0；`有效AP` 是命中时经过穿透衰减后的弹药 AP。当前 `blunt_throughput=0.06`、`blunt_min_factor=0.50`、`blunt_heavy_damage_threshold=40`：以50基础伤害为例，30穿甲打70甲为0.54钝伤，50穿甲打60甲为1.25，50穿甲打70甲为0.89。伤害低于40且被达到/超过参考最大值的护甲完全挡住时，钝伤为0。
 - `enemy_hit_range=22.0`、`enemy_hit_fade_start=8.0`：敌人被命中的护甲/肉体声拥有独立的更远听觉范围：距最近存活友军 8 米内满音量，然后平滑衰减到 22 米归零；不受普通 15 米声音范围限制。

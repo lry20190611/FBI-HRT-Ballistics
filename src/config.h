@@ -189,7 +189,8 @@ struct Settings {
     int ricochetAngle = 45;
     int ricochetAngleMax = 85;
     // Percentage-point chance adjustment per material, added to the metal-based angle curve and clamped to 0-100.
-    float ricochetMaterialBonus[MAT_COUNT] = {};
+    // Order: wall, wood, metal, fence, thickmetal, armorsteel, human, plastic, soil, glass.
+    float ricochetMaterialBonus[MAT_COUNT] = {-5.0f, -40.0f, 0.0f, -20.0f, 0.0f, 0.0f, 0.0f, -25.0f, -60.0f, 0.0f};
     // A ricochet can continue as our own reflected ray and deal real damage along the bounce.
     bool ricochetDamage = true;
     int ricochetDamageBase = 20;
