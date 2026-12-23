@@ -3431,8 +3431,9 @@ inline void Apply(Trace& trace, int* count)
             if (bounces) {
                 // A ricochet kicks up a burst of sparks instead of the single impact puff: three entries spread along
                 // the surface tangent at the hit point, always with the metal effect.
-                const int sparkFx =
-                    material == cfg::MAT_PLASTIC || material == cfg::MAT_SOIL ? cfg::MAT_WALL : cfg::MAT_METAL;
+                // Ricochet sparks stay metallic for every penetrable material; glass never reaches this branch
+                // because it is forced to pass through, and PushFx itself also rejects MAT_GLASS.
+                const int sparkFx = cfg::MAT_METAL;
                 const g::Vec3 point = trace.out[index].position;
                 g::Vec3 tangent{n.y * d.z - n.z * d.y, n.z * d.x - n.x * d.z, n.x * d.y - n.y * d.x};
                 const float tangentLength =
