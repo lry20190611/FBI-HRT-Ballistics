@@ -3554,7 +3554,16 @@ inline void Apply(Trace& trace, int* count)
                                 found = DetectEnemyVipPath(bounceTrace, found, true);
                             }
                             if (shot->tracerTemplate && g_config->ricochetTracer) {
-                                PushTracer(shot->tracerTemplate, params.origin, bounced);
+                                float tracerDistance = params.distance;
+                                for (int k = 0; k < found; ++k) {
+                                    if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
+                                        tracerDistance = bounceHits[k].distance;
+                                        break;
+                                    }
+                                }
+                                PushTracer(shot->tracerTemplate, params.origin,
+                                           g::Vec3{bounced.x * tracerDistance, bounced.y * tracerDistance,
+                                                   bounced.z * tracerDistance});
                             }
                             for (int b = 0; b < found; ++b) {
                                 if (!bounceHits[b].entity) {
@@ -3684,7 +3693,16 @@ inline void Apply(Trace& trace, int* count)
                             found = DetectEnemyVipPath(bounceTrace, found, true);
                         }
                         if (shot->tracerTemplate && g_config->ricochetTracer) {
-                            PushTracer(shot->tracerTemplate, params.origin, bounced);
+                            float tracerDistance = params.distance;
+                            for (int k = 0; k < found; ++k) {
+                                if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
+                                    tracerDistance = bounceHits[k].distance;
+                                    break;
+                                }
+                            }
+                            PushTracer(shot->tracerTemplate, params.origin,
+                                       g::Vec3{bounced.x * tracerDistance, bounced.y * tracerDistance,
+                                               bounced.z * tracerDistance});
                         }
                         for (int i = 0; i < found; ++i) {
                             if (!bounceHits[i].entity) {
