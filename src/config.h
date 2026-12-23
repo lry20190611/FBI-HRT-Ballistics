@@ -94,8 +94,10 @@ struct SoundSettings {
     float nearMissRadius = 1.2f;
     float nearMissVolume = 1.0f;
     int nearMissDelayMs = 10;
-    // Gap between the immediate supersonic crack and the following whiz; chosen from the measured audio peaks.
-    int nearMissCrackGapMs = 80;
+    // Supersonic near miss: the crack is queued after this delay, then its whiz follows after the gap below.
+    int nearMissCrackDelayMs = 10;
+    int nearMissCrackGapMs = 10;
+    float nearMissCrackVolume = 1.5f;
     // Events farther than this from the nearest living friendly prefer the category's _distant group when it exists.
     float distantSoundDistance = 8.0f;
     // Reserved sound groups (configured and loaded, but not called by any gameplay event yet).
@@ -1188,6 +1190,14 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->sounds.nearMissCrackGapMs = static_cast<int>(strtol(value.c_str(), nullptr, 10));
                 if (out->sounds.nearMissCrackGapMs < 0) out->sounds.nearMissCrackGapMs = 0;
                 if (out->sounds.nearMissCrackGapMs > 500) out->sounds.nearMissCrackGapMs = 500;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_delay_ms")) {
+                out->sounds.nearMissCrackDelayMs = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->sounds.nearMissCrackDelayMs < 0) out->sounds.nearMissCrackDelayMs = 0;
+                if (out->sounds.nearMissCrackDelayMs > 250) out->sounds.nearMissCrackDelayMs = 250;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_crack_volume")) {
+                out->sounds.nearMissCrackVolume = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->sounds.nearMissCrackVolume < 0.0f) out->sounds.nearMissCrackVolume = 0.0f;
+                if (out->sounds.nearMissCrackVolume > 3.0f) out->sounds.nearMissCrackVolume = 3.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "distant_sound_distance")) {
                 out->sounds.distantSoundDistance = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.distantSoundDistance < 0.0f) out->sounds.distantSoundDistance = 0.0f;

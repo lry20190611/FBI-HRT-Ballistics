@@ -2612,7 +2612,11 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         classCrack && !classCrack->empty()
             ? *classCrack
             : (soundSettings.nearMissCrack.empty() ? soundSettings.nearMiss : soundSettings.nearMissCrack);
-    const int whizDelayMs = supersonic ? soundSettings.nearMissCrackGapMs : soundSettings.nearMissDelayMs;
+    const int crackDelayMs = soundSettings.nearMissCrackDelayMs;
+    const int whizDelayMs =
+        supersonic ? crackDelayMs + soundSettings.nearMissCrackGapMs : soundSettings.nearMissDelayMs;
+    const float crackVolume =
+        soundSettings.nearMissVolume * std::max(0.0f, std::min(3.0f, soundSettings.nearMissCrackVolume));
     if (whizSound.empty()) {
         return;
     }
@@ -2702,7 +2706,7 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         // Whiz feedback is tied to a nearby friendly, so it ignores camera gain; near_miss_volume still lowers it
         // below the old 1.0 level so it does not mask gunfire.
         if (supersonic && !crackSound.empty()) {
-            PlaySoundEvent(crackSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, true);
+            QueueNearMissSound(crackSound, p, crackVolume, soundSettings.nearMissRandom, crackDelayMs);
         }
         QueueNearMissSound(whizSound, p, soundSettings.nearMissVolume, soundSettings.nearMissRandom, whizDelayMs);
         if (g_api) {
@@ -2710,10 +2714,11 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
             static std::atomic<long> playedLogs{0};
             if (playedLogs.fetch_add(1) < 12) {
                 g_api->Log("near-miss whiz: %s at %.2f m horizontal (radius %.2f m, audibleSoundRadius=%.1f, "
-                           "caliber=%s, crackClass=%s, whiz=%s, crack=%s, crackFirst=%d, whizDelay=%dms)",
+                           "caliber=%s, crackClass=%s, whiz=%s, crack=%s, crackDelay=%dms, "
+                           "crackVolume=%.2fx, whizDelay=%dms)",
                            name ? name : "?", std::sqrt(distance2), radius, audibleRadius,
                            caliberName ? caliberName : "?", SonicCrackClassLabel(crackClass), whizSound.c_str(),
-                           supersonic ? crackSound.c_str() : "off", supersonic ? 1 : 0, whizDelayMs);
+                           supersonic ? crackSound.c_str() : "off", crackDelayMs, crackVolume, whizDelayMs);
             }
         }
         ++played;
