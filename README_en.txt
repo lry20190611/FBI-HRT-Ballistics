@@ -65,7 +65,7 @@ Features
 
   calibers never get through.
 
-- Every caliber group has its own chances, obstacle limit, armour gate, breakage hits and wall-breach hits.
+- Every caliber group has its own chances, obstacle limit, armour gate, breakage hits, wall-breach hits and ricochet_scale (percent multiplier on the final angle+material ricochet chance; default 100).
 
 - Ammunition coverage: 73 caliber groups, including 8.6 BLK, 6.5 CM, .300 WM, .338 LM/NM, 12.7x108/55,
 
@@ -194,7 +194,7 @@ Sections:
 
 [surfaces]      entity template name = material (wall / wood / metal / fence / human / block / pass)
 
-[caliber.<name>] chances, limit, break_shots, wall_break, armor_ap
+[caliber.<name>] chances, limit, break_shots, wall_break, armor_ap, ricochet_scale
 
 [ammo]          ammo template name = caliber group (longest match wins)
 
@@ -216,7 +216,7 @@ FHB_WallPen_Editor.exe
 
 - Damage & general tab: penetration on/off, debug log, human pass-through, friendly fire, damage kept and penetration attenuation.
 
-- Calibers tab: add/remove caliber groups, edit the material chances, limit, break_shots, wall_break, armor_ap.
+- Calibers tab: add/remove caliber groups, edit the material chances, limit, break_shots, wall_break, armor_ap and ricochet_scale.
 
 - Damage kept / Penetration kept fields: edit the complete comma-separated per-layer list (up to 8 values; the last repeats).
 

@@ -12,8 +12,15 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Door Kickers 2 is 64-bit; configure with an x64 toolchain")
 endif()
 
-set(DK2ML_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../../../dk2ml-template-for-devs-v2.0.2/dk2ml"
-    CACHE PATH "folder with dk2ml.h and dk2ml.hpp")
+file(GLOB _FHB_DK2ML_CANDIDATES LIST_DIRECTORIES true
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../dk2ml-template-for-devs-v*/dk2ml")
+list(SORT _FHB_DK2ML_CANDIDATES)
+if(_FHB_DK2ML_CANDIDATES)
+    list(GET _FHB_DK2ML_CANDIDATES -1 _FHB_DK2ML_DEFAULT_INCLUDE)
+else()
+    set(_FHB_DK2ML_DEFAULT_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../../../dk2ml-template-for-devs-v2.0.3/dk2ml")
+endif()
+set(DK2ML_INCLUDE "${_FHB_DK2ML_DEFAULT_INCLUDE}" CACHE PATH "folder with dk2ml.h and dk2ml.hpp")
 if(NOT EXISTS "${DK2ML_INCLUDE}/dk2ml.hpp")
     message(FATAL_ERROR "dk2ml.h/dk2ml.hpp not found in ${DK2ML_INCLUDE}")
 endif()

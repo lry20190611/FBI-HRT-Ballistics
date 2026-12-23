@@ -40,6 +40,8 @@ struct Caliber {
     int wallBreakShots = 0; // hits that cut a breach in a thin wall; 0 = this caliber cannot break walls
     int limit = 2;  // obstacles a bullet of this caliber may cross, 1..MAX_STAGES
     bool enabled = true;
+    // Percent multiplier applied to the final angle+material ricochet chance (100 = unchanged, 120 = +20%).
+    float ricochetScale = 1.0f;
 };
 
 struct SurfaceRule {
@@ -1054,6 +1056,11 @@ inline bool Parse(const std::string& text, Settings* out)
                 cal.breakShots = static_cast<int>(strtol(value.c_str(), nullptr, 10));
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_break")) {
                 cal.wallBreakShots = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "ricochet_scale")) {
+                float pct = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (pct < 0.0f) pct = 0.0f;
+                if (pct > 1000.0f) pct = 1000.0f;
+                cal.ricochetScale = pct / 100.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "enabled")) {
                 cal.enabled = value != "0";
             }

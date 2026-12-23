@@ -39,6 +39,7 @@ namespace WallPenEditor
         public string ArmorAp = "0";
         public int Limit = 2;
         public bool Enabled = true;
+        public string RicochetScale = "100";
         // Keys this editor does not know yet: kept verbatim so a save never throws away a newer setting.
         public List<string> ExtraLines = new List<string>();
 
@@ -319,6 +320,7 @@ namespace WallPenEditor
                             else if (Eq(key, "human")) { current.Human = value; }
                             else if (Eq(key, "limit")) { current.Limit = ToInt(value, current.Limit); }
                             else if (Eq(key, "armor_ap")) { current.ArmorAp = value; }
+                            else if (Eq(key, "ricochet_scale")) { current.RicochetScale = value; }
                             else if (Eq(key, "enabled")) { current.Enabled = value != "0"; }
                             else { current.ExtraLines.Add(key + "=" + value); }
                         }
@@ -456,6 +458,14 @@ namespace WallPenEditor
                                      System.Globalization.CultureInfo.InvariantCulture, out armorAp) || armorAp < 0f))
                 {
                     errors.Add(label + ": armor_ap must be a number (0 disables the gate)");
+                }
+                float ricochetScale;
+                if (!float.TryParse(row.RicochetScale == null ? "" : row.RicochetScale.Trim(),
+                                    System.Globalization.NumberStyles.Float,
+                                    System.Globalization.CultureInfo.InvariantCulture, out ricochetScale) ||
+                    ricochetScale < 0f || ricochetScale > 1000f)
+                {
+                    errors.Add(label + ": ricochet_scale must be a number from 0 to 1000 (percent)");
                 }
             }
             foreach (SurfaceRow surface in Surfaces)
@@ -605,6 +615,7 @@ namespace WallPenEditor
                 text.AppendLine("glass=" + (row.Glass == null ? "100" : row.Glass.Trim()));
                 text.AppendLine("limit=" + row.Limit.ToString());
                 text.AppendLine("armor_ap=" + (row.ArmorAp == null ? "0" : row.ArmorAp.Trim()));
+                text.AppendLine("ricochet_scale=" + (row.RicochetScale == null ? "100" : row.RicochetScale.Trim()));
                 if (!row.Enabled)
                 {
                     text.AppendLine("enabled=0");
@@ -652,6 +663,7 @@ namespace WallPenEditor
         private readonly TextBox _humanChances = new TextBox();
         private readonly NumericUpDown _limit = new NumericUpDown();
         private readonly TextBox _armorAp = new TextBox();
+        private readonly TextBox _ricochetScale = new TextBox();
         private readonly NumericUpDown _humanMode = new NumericUpDown();
         private readonly CheckBox _effects = new CheckBox();
         private readonly CheckBox _friendlyFire = new CheckBox();
@@ -719,6 +731,8 @@ namespace WallPenEditor
             "  \"40,20\" means 40% at the first surface of that material and 20% at the second.\r\n" +
             "  The last value repeats when the limit allows more surfaces than listed.\r\n" +
             "  A 0% stage stops the bullet there.\r\n" +
+            "  Ricochet scale is a percentage multiplier on the final angle + material ricochet chance:\r\n" +
+            "  100 = unchanged, 120 = +20%, 30 = 30% of normal, 0 disables ricochet for the group.\r\n" +
             "\r\n" +
             "Custom calibers\r\n" +
             "  Add on the Calibers tab creates a new group (custom1, custom2, ...).\r\n" +
@@ -997,7 +1011,7 @@ namespace WallPenEditor
             {
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
             }
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
 
             AddCaliberField(grid, "Group name", _caliberName, 0, 0, 3);
             _caliberName.TextChanged += delegate { PushCaliberFields(); };
@@ -1057,13 +1071,16 @@ namespace WallPenEditor
 
             AddCaliberField(grid, "Glass chances", _glassChances, 0, 9, 1);
             _glassChances.TextChanged += delegate { PushCaliberFields(); };
+            AddCaliberField(grid, "Ricochet scale (%)", _ricochetScale, 2, 9, 1);
+            _ricochetScale.TextChanged += delegate { PushCaliberFields(); };
 
             Label hint = new Label();
             hint.AutoSize = false;
             hint.Dock = DockStyle.Fill;
             hint.Text = "Chances are per crossed surface of that material, e.g. 40,20 = 40% at the first surface, then 20% at the second.\r\n" +
                         "Human: a percentage per body, or \"vanilla\" to keep the game's own behavior. Plastic mirrors thick metal; soil mirrors fence; glass defaults to 100% penetration with no loss.\r\n" +
-                        "Wall breach hits / wood break shots: shots needed to cut a wall hole or break a wooden door; 0 disables it.";
+                        "Wall breach hits / wood break shots: shots needed to cut a wall hole or break a wooden door; 0 disables it.\r\n" +
+                        "Ricochet scale: percent multiplier after angle + material chance (100 = unchanged, 120 = AP boost, 30 = 30% of normal).";
             hint.ForeColor = Color.DimGray;
             grid.Controls.Add(hint, 0, 10);
             grid.SetColumnSpan(hint, 4);
@@ -1937,6 +1954,7 @@ namespace WallPenEditor
             _humanChances.Enabled = has;
             _limit.Enabled = has;
             _armorAp.Enabled = has;
+            _ricochetScale.Enabled = has;
             _caliberEnabled.Enabled = has;
             if (!has)
             {
@@ -1959,6 +1977,7 @@ namespace WallPenEditor
             _humanChances.Text = row.Human;
             _limit.Value = Clamp(row.Limit, 1, 8);
             _armorAp.Text = row.ArmorAp;
+            _ricochetScale.Text = row.RicochetScale;
             _caliberEnabled.Checked = row.Enabled;
             _loading = previous;
         }
@@ -1989,6 +2008,7 @@ namespace WallPenEditor
             row.Human = _humanChances.Text;
             row.Limit = (int)_limit.Value;
             row.ArmorAp = _armorAp.Text;
+            row.RicochetScale = _ricochetScale.Text;
             row.Enabled = _caliberEnabled.Checked;
             // Keep the list entry in step with a renamed group.
             int index = _caliberList.SelectedIndex;

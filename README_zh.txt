@@ -37,6 +37,7 @@ FBI HRT Ballistics（FBI HRT 弹道学）—— 子弹穿透 / 伤害衰减 / �
 - 被挡住的命中也会播放该材料的命中特效。
 - 最重的几档（.338、.50BMG、7.62x63）最多只能穿 3 层表面。
 - 人体穿透：每具身体单独判定，概率递减；可用 armor_ap 门槛限制。
+- 每个口径组都有独立的跳弹倍率 ricochet_scale（百分比；最终角度+材质跳弹概率乘以该值，100=不变，0=不跳弹）。
 - 持盾者：读取人体当前装备判断是否持盾；盾挡住的那一发，对身后目标的伤害会被清零。
 - 子弹友伤（默认开启）：friendly_fire=1（或 Modloader 中的“Friendly fire (teammates)”开关）时，子弹也会伤害同侧队友。
   游戏的子弹过滤器默认把同侧人体从射线里剔除；插件在过滤器返回“不命中”后保留该人体，之后完全交给游戏结算：
@@ -93,7 +94,7 @@ FBI HRT Ballistics（FBI HRT 弹道学）—— 子弹穿透 / 伤害衰减 / �
 [attenuation]   每种材料按层递减的伤害保留百分比
 [penetration_attenuation] 每种材料按层递减的穿透值保留百分比
 [surfaces]      实体模板名 = 材料
-[caliber.<口径>] 概率、层数、break_shots、wall_break、armor_ap
+[caliber.<口径>] 概率、层数、break_shots、wall_break、armor_ap、ricochet_scale
 [ammo]          弹药模板名 = 口径组
 
 修改配置后必须完全退出并重启游戏。
@@ -104,7 +105,7 @@ FHB_WallPen_Editor.exe
 
 - --settings <路径> 指定配置文件。
 - Damage & general 页：穿透开关、调试日志、人体穿透、子弹友伤、材料伤害保留与穿透衰减。
-- Calibers 页：新增/删除口径组，编辑材料概率、层数、break_shots、wall_break、armor_ap。
+- Calibers 页：新增/删除口径组，编辑材料概率、层数、break_shots、wall_break、armor_ap、ricochet_scale。
 - Damage kept / Penetration kept 栏：可直接编辑完整逗号分层列表（最多 8 个值，最后一个重复）。
 - Ammo mapping / Surfaces 页：弹药映射与实体材料绑定。
 - 顶部 Scan ammo 按钮：先保存当前配置，再扫描游戏本体与创意工坊 XML，自动补全缺失弹药/口径并重新加载列表。
