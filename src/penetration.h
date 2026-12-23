@@ -3590,7 +3590,7 @@ inline void Apply(Trace& trace, int* count)
         }
     PushFx(material, g::Vec3{entryPoint.x + entryNormal.x * 0.015f, entryPoint.y + entryNormal.y * 0.015f,
                              entryPoint.z + entryNormal.z * 0.015f},
-           direction);
+           g::Vec3{-direction.x, -direction.y, -direction.z});
         PushFx(material, g::Vec3{exit.x + direction.x * 0.025f, exit.y + direction.y * 0.025f,
                                  exit.z + direction.z * 0.025f},
                direction);
