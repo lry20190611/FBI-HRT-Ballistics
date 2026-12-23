@@ -184,9 +184,14 @@ inline dk2ml::Fn<void*(void* library, const char* name)> ParticleTemplate{
 // which the compiler does for a by-value Vec3 parameter.
 inline dk2ml::Fn<void(void* renderer, void* templ, Vec3 position, const void* rotation)> SpawnParticles{
     "GameRenderer::SpawnParticles", dk2ml::Optional};
-// Native tracer path from a start point to an end point using a ParticleSystem_Template (with <Tracer/> emitters).
-inline dk2ml::Fn<void(void* renderer, void* templ, Vec3 start, Vec3 end)> SpawnTracers{
-    "GameRenderer::SpawnTracers", dk2ml::Optional};
+// Native tracer path. GameRenderer::CreateParticles returns ParticleSystemId through a hidden RDX return slot;
+// this ABI-level wrapper takes that out slot explicitly. The id indexes m_particlesPool.m_list (GameRenderer+0x100).
+inline dk2ml::Fn<void(void* renderer, void* idOut, void* templ)> CreateParticles{
+    "GameRenderer::CreateParticles", dk2ml::Optional};
+inline dk2ml::Fn<void(void* particleSystem, Vec3 start, Vec3 end)> SetTracersTransform{
+    "ParticleSystem::SetTracersTransform", dk2ml::Optional};
+inline dk2ml::Field<int32_t> GameRenderer_particlesPool{
+    "GameRenderer", "m_particlesPool", dk2ml::Optional};
 inline dk2ml::Global<void*> g_pRenderer{"g_pRenderer", dk2ml::Optional};
 inline dk2ml::Global<void*> g_pObjectLibrary{"g_pObjectLibrary", dk2ml::Optional};
 

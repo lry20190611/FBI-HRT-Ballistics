@@ -1123,6 +1123,32 @@ inline void PushTracer(void* templ, const g::Vec3& start, const g::Vec3& end)
     g_tracers[g_tracerCount++] = TracerRequest{templ, start, end};
 }
 
+struct RawParticleSystemId {
+    uint16_t idx;
+    uint16_t generation;
+};
+
+inline bool SpawnNativeTracer(void* renderer, void* templ, const g::Vec3& start, const g::Vec3& end)
+{
+    if (!renderer || !templ || !g::CreateParticles.Resolved() || !g::SetTracersTransform.Resolved() ||
+        !g::GameRenderer_particlesPool.Resolved()) {
+        return false;
+    }
+    RawParticleSystemId id{};
+    g::CreateParticles(renderer, &id, templ); // hidden ParticleSystemId return slot in RDX, template in R8
+    const int poolOffset = g::GameRenderer_particlesPool.Offset();
+    void** pool = dk2ml::At<void**>(renderer, poolOffset + 8);
+    if (!pool) {
+        return false;
+    }
+    void* particle = pool[id.idx];
+    if (!particle || dk2ml::At<uint16_t>(particle, 0xD8) != id.generation) {
+        return false;
+    }
+    g::SetTracersTransform(particle, start, end);
+    return true;
+}
+
 // Called from DK2ML_EVENT_FRAME: spawns what the simulation queued, with the game's own hit particles.
 inline void SpawnPendingFx()
 {
@@ -1137,11 +1163,12 @@ inline void SpawnPendingFx()
         return;
     }
     void* renderer = g::g_pRenderer.Resolved() ? *g::g_pRenderer : nullptr;
-        if (tracerCount > 0 && renderer && g_config->ricochetTracer && g::SpawnTracers.Resolved()) {
+    if (tracerCount > 0 && renderer && g_config->ricochetTracer && g::CreateParticles.Resolved() &&
+        g::SetTracersTransform.Resolved() && g::GameRenderer_particlesPool.Resolved()) {
         for (int i = 0; i < tracerCount; ++i) {
             const TracerRequest& tracer = g_tracers[i];
             if (tracer.templ) {
-                g::SpawnTracers(renderer, tracer.templ, tracer.start, tracer.end);
+                SpawnNativeTracer(renderer, tracer.templ, tracer.start, tracer.end);
             }
         }
     }

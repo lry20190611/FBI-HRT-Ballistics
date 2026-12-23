@@ -1347,11 +1347,14 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         const bool fxHook = dk2ml::Hook(api, g::SpawnParticles, pen::SpawnFxPre);
         api->Log("native hit-particle suppression: %s", fxHook ? "on" : "hook failed");
     }
-    if (g_settings.effects && g::SpawnTracers.Resolved() && g::EqpFirearmTemplate_tracerName.Resolved()) {
-        api->Log("ricochet tracer: native SpawnTracers + source-weapon tracerTemplate available");
+    if (g_settings.effects && g::CreateParticles.Resolved() && g::SetTracersTransform.Resolved() &&
+        g::GameRenderer_particlesPool.Resolved() && g::EqpFirearmTemplate_tracerName.Resolved()) {
+        api->Log("ricochet tracer: native CreateParticles/SetTracersTransform + source-weapon tracerTemplate available");
     } else if (g_settings.effects) {
-        api->Log("ricochet tracer unavailable: SpawnTracers=%d tracerTemplateField=%d",
-                 g::SpawnTracers.Resolved() ? 1 : 0, g::EqpFirearmTemplate_tracerName.Resolved() ? 1 : 0);
+        api->Log("ricochet tracer unavailable: CreateParticles=%d SetTracersTransform=%d pool=%d tracerTemplateField=%d",
+                 g::CreateParticles.Resolved() ? 1 : 0, g::SetTracersTransform.Resolved() ? 1 : 0,
+                 g::GameRenderer_particlesPool.Resolved() ? 1 : 0,
+                 g::EqpFirearmTemplate_tracerName.Resolved() ? 1 : 0);
     }
 
     if (g_settings.options) {
