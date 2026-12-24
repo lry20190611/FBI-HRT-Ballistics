@@ -2970,6 +2970,50 @@ inline void ProcessCoverReactionFor(void* enemy)
     }
 }
 
+// The native AI's ChooseAttackType returns nullptr when none of the shooter's attack types is usable for this
+// target distance/skills. AI::ChooseAttack does not check that result and dereferences it. Cover reactions force
+// blind fire, so verify the same selection before entering Human_TryShootingFirearm.
+inline bool HasUsableBlindFireAttack(void* enemy, void* weapon, float distance)
+{
+    if (!enemy || !weapon || !std::isfinite(distance) || distance < 0.0f ||
+        !g::Equipment_template.Resolved() || !g::EqpFirearmTemplate_attackTypesBlindfire.Resolved() ||
+        !g::Human_m_buffs.Resolved() || !g::DoctrineEffects_skills.Resolved() ||
+        !g::EqpFirearm_ChooseAttackType.Resolved()) {
+        static std::atomic<long> unavailableLogs{0};
+        if (g_api && unavailableLogs.fetch_add(1) < 2) {
+            g_api->Log("cover reaction: blind-fire attack-type check unavailable; skipping native shot");
+        }
+        return false;
+    }
+    void* tmpl = dk2ml::At<void*>(weapon, g::Equipment_template.Offset());
+    if (!tmpl) {
+        return false;
+    }
+    void* list = reinterpret_cast<uint8_t*>(tmpl) + g::EqpFirearmTemplate_attackTypesBlindfire.Offset();
+    void* skills = reinterpret_cast<uint8_t*>(enemy) + g::Human_m_buffs.Offset() + g::DoctrineEffects_skills.Offset();
+    return g::EqpFirearm_ChooseAttackType(tmpl, list, distance, skills) != nullptr;
+}
+
+inline int TryHumanShootingFirearm(void* enemy, void* target)
+{
+    int result = -1;
+    __try {
+        result = g::HumanTryShootingFirearm(enemy, target);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
+                        GetExceptionCode() == EXCEPTION_ILLEGAL_INSTRUCTION
+                    ? EXCEPTION_EXECUTE_HANDLER
+                    : EXCEPTION_CONTINUE_SEARCH) {
+        static std::atomic<long> faultLogs{0};
+        if (g_api && faultLogs.fetch_add(1) < 4) {
+            const char* name = g::TemplateName(enemy);
+            g_api->Log("cover reaction: native Human_TryShootingFirearm fault caught for %s; shot skipped",
+                       name ? name : "?");
+        }
+        result = -1;
+    }
+    return result;
+}
+
 inline int IssueShootCommand(void* enemy, void* targetHuman, const g::Vec3& aimDirection,
                             const g::Vec3& targetPos, g::FirearmTarget& target, bool resetTarget)
 {
@@ -3013,11 +3057,20 @@ inline int IssueShootCommand(void* enemy, void* targetHuman, const g::Vec3& aimD
     target.flags = static_cast<unsigned char>(
         g::FirearmTargetUseBlindFire.Resolved() ? g::FirearmTargetUseBlindFire.Get() : 1);
     target.firearm = weapon;
+    if (!HasUsableBlindFireAttack(enemy, weapon, target.state.distance)) {
+        static std::atomic<long> skipLogs{0};
+        if (g_api && skipLogs.fetch_add(1) < 12) {
+            const char* name = g::TemplateName(enemy);
+            g_api->Log("cover reaction skipped: %s at %.2f m has no usable blind-fire attack type",
+                       name ? name : "?", target.state.distance);
+        }
+        return -1;
+    }
     if (resetTarget && g::ChooseAndInitAttackType.Resolved()) {
         // Native blind-fire selection: USE_BLIND_FIRE makes ChooseAndInitAttackType pick BlindFire_*.
         g::ChooseAndInitAttackType(weapon, &target);
     }
-    const int result = g::HumanTryShootingFirearm(enemy, &target);
+    const int result = TryHumanShootingFirearm(enemy, &target);
     static std::atomic<long> calls{0};
     if (g_api && calls.fetch_add(1) < 8) {
         const char* name = g::TemplateName(enemy);

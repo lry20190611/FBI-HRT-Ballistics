@@ -1363,6 +1363,11 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
                  g::GameRenderer_particlesPool.Resolved() ? 1 : 0,
                  g::EqpFirearmTemplate_tracerName.Resolved() ? 1 : 0);
     }
+    const bool coverAttackCheck = g::EqpFirearm_ChooseAttackType.Resolved() &&
+                                  g::EqpFirearmTemplate_attackTypesBlindfire.Resolved() &&
+                                  g::Human_m_buffs.Resolved() && g::DoctrineEffects_skills.Resolved();
+    api->Log("cover reaction: blind-fire attack-type precheck %s",
+             coverAttackCheck ? "on" : "unavailable (native cover shots will be skipped safely)");
 
     if (g_settings.options) {
         AddOptions();

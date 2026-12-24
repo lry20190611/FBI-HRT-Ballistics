@@ -306,6 +306,14 @@ inline dk2ml::Fn<void(void*, void*)> ChooseAndInitAttackType{
     "AI::ChooseAndInitAttackType", dk2ml::Optional};
 inline dk2ml::Enum FirearmTargetUseBlindFire{
     "AI::sFirearmTarget::eFlags", "USE_BLIND_FIRE", dk2ml::Optional};
+// Used to preflight FHB's blind-fire cover-reaction target. The native ChooseAttack dereferences a null result
+// from ChooseAttackType without a check, which crashes when the shooter has no usable blind-fire attack type.
+inline dk2ml::Fn<void*(void* templ, void* list, float distance, void* skills)> EqpFirearm_ChooseAttackType{
+    "EqpFirearm_Template::ChooseAttackType", dk2ml::Optional};
+inline dk2ml::Field<uint8_t> EqpFirearmTemplate_attackTypesBlindfire{
+    "EqpFirearm_Template", "attackTypesBlindfire", dk2ml::Optional};
+inline dk2ml::Field<uint8_t> Human_m_buffs{"Human_Server", "m_buffs", dk2ml::Optional};
+inline dk2ml::Field<uint8_t> DoctrineEffects_skills{"sDoctrineEffects", "skills", dk2ml::Optional};
 inline dk2ml::Fn<void(void*)> BrainThink{"AI::BrainNPC::Think", dk2ml::Optional};
 inline dk2ml::Global<void*> Human_typeList{"Human_Server::typeList", dk2ml::Optional};
 inline dk2ml::Fn<bool(void*, Vec2, float, bool)> Human_HasFriendliesInLOF{"AI::Human_HasFriendliesInLOF",
