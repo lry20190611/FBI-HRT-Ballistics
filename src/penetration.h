@@ -2990,6 +2990,12 @@ inline bool HasUsableBlindFireAttack(void* enemy, void* weapon, float distance)
         return false;
     }
     void* list = reinterpret_cast<uint8_t*>(tmpl) + g::EqpFirearmTemplate_attackTypesBlindfire.Offset();
+    // ChooseAndInitAttackType skips a non-empty check and falls back to the default attack type when this list is
+    // empty. ChooseAttackType would return null for an empty list, so only preflight non-empty lists.
+    const int32_t listCount = dk2ml::At<int32_t>(list, 16); // List<AttackTypeRef>::m_elements
+    if (listCount <= 0) {
+        return true;
+    }
     void* skills = reinterpret_cast<uint8_t*>(enemy) + g::Human_m_buffs.Offset() + g::DoctrineEffects_skills.Offset();
     return g::EqpFirearm_ChooseAttackType(tmpl, list, distance, skills) != nullptr;
 }
