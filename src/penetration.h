@@ -40,30 +40,101 @@ inline std::unordered_map<std::string, EquipmentSound> g_equipmentSounds;
 inline std::wstring g_soundRoot;
 inline std::wstring g_soundModRoot;
 
+inline std::string ReadEquipmentText(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return {};
+    }
+    const std::streamoff end = file.tellg();
+    if (end <= 0) {
+        return {};
+    }
+    std::string text(static_cast<size_t>(end), '\0');
+    file.seekg(0, std::ios::beg);
+    file.read(&text[0], static_cast<std::streamsize>(text.size()));
+    return text;
+}
+
+inline bool IsXmlNameChar(char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+inline bool IsXmlNameStart(char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+}
+
+inline float EquipmentAttributeInRange(const std::string& text, size_t begin, size_t end, const char* name)
+{
+    const std::string token = std::string(name) + "=\"";
+    size_t at = begin;
+    while ((at = text.find(token, at)) != std::string::npos && at < end) {
+        const size_t numberStart = at + token.size();
+        size_t numberEnd = numberStart;
+        while (numberEnd < end && ((text[numberEnd] >= '0' && text[numberEnd] <= '9') || text[numberEnd] == '.')) {
+            ++numberEnd;
+        }
+        // The old regex was [0-9.]+ immediately followed by a quote; e.g. "100 " did not match.
+        if (numberEnd > numberStart && numberEnd < end && text[numberEnd] == '"') {
+            return static_cast<float>(strtod(text.c_str() + numberStart, nullptr));
+        }
+        at = numberStart;
+    }
+    return -1.0f;
+}
+
+// Linear tag scanner replacing a backtracking std::regex over every equipment XML. Most files contain no
+// audibleSoundRadius at all and are skipped after one substring scan; the remaining ones are scanned once.
 inline void LoadEquipmentSoundFile(const std::filesystem::path& path)
 {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    const std::string text = ReadEquipmentText(path);
+    if (text.empty() || text.find("audibleSoundRadius") == std::string::npos) {
         return;
     }
-    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    const std::regex element(R"re(<([A-Za-z_][A-Za-z0-9_]*)\b[^>]*\bname="([^"]+)"[^>]*>([\s\S]*?)</\1>)re");
-    const std::regex normalRe(R"re(audibleSoundRadius="([0-9.]+)")re");
-    const std::regex placingRe(R"re(audibleSoundRadiusForPlacing="([0-9.]+)")re");
-    for (std::sregex_iterator it(text.begin(), text.end(), element), end; it != end; ++it) {
-        const std::string name = (*it)[2].str();
-        const std::string body = (*it)[3].str();
+    size_t pos = 0;
+    while ((pos = text.find('<', pos)) != std::string::npos) {
+        if (pos + 1 >= text.size() || !IsXmlNameStart(text[pos + 1])) {
+            ++pos;
+            continue;
+        }
+        const size_t openEnd = text.find('>', pos + 1);
+        if (openEnd == std::string::npos) {
+            return;
+        }
+        size_t nameEnd = pos + 1;
+        while (nameEnd < openEnd && IsXmlNameChar(text[nameEnd])) {
+            ++nameEnd;
+        }
+        // The old element regex required a name="..." attribute on the opening tag.
+        size_t nameAt = text.find("name=\"", pos + 1);
+        if (nameAt == std::string::npos || nameAt >= openEnd ||
+            (nameAt > 0 && IsXmlNameChar(text[nameAt - 1]))) {
+            pos = openEnd + 1;
+            continue;
+        }
+        const size_t valueStart = nameAt + 6;
+        const size_t valueEnd = text.find('"', valueStart);
+        if (valueEnd == std::string::npos || valueEnd >= openEnd || valueEnd == valueStart) {
+            pos = openEnd + 1;
+            continue;
+        }
+        const std::string tagName = text.substr(pos + 1, nameEnd - pos - 1);
+        const std::string closing = "</" + tagName + ">";
+        const size_t close = text.find(closing, openEnd + 1);
+        if (close == std::string::npos) {
+            pos = openEnd + 1;
+            continue;
+        }
+        // The regex matched the whole element, so nested named elements were not separate candidates.
         EquipmentSound sound;
-        std::smatch m;
-        if (std::regex_search(body, m, normalRe)) {
-            sound.normal = std::stof(m[1].str());
-        }
-        if (std::regex_search(body, m, placingRe)) {
-            sound.placing = std::stof(m[1].str());
-        }
+        sound.normal = EquipmentAttributeInRange(text, openEnd + 1, close, "audibleSoundRadius");
+        sound.placing = EquipmentAttributeInRange(text, openEnd + 1, close, "audibleSoundRadiusForPlacing");
         if (sound.normal > 0.0f || sound.placing > 0.0f) {
-            g_equipmentSounds[name] = sound;
+            g_equipmentSounds[text.substr(valueStart, valueEnd - valueStart)] = sound;
         }
+        pos = close + closing.size();
     }
 }
 
@@ -2228,31 +2299,63 @@ inline float AttributeValue(const std::string& tag, const char* name)
 
 inline void ScanArmorReferenceFile(const std::filesystem::path& path)
 {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    const std::string text = ReadEquipmentText(path);
+    if (text.empty() || text.find("ProtectionArc") == std::string::npos) {
         return;
     }
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    const std::regex block(R"re(<(Armor|Helmet|HelmetNVG)\b[^>]*>([\s\S]*?)</\1>)re");
-    const std::regex arc(R"re(<ProtectionArc\b[^>]*>)re");
-    for (std::sregex_iterator it(text.begin(), text.end(), block), end; it != end; ++it) {
-        const std::string kind = (*it)[1].str();
-        const std::string body = (*it)[2].str();
-        for (std::sregex_iterator a(body.begin(), body.end(), arc), ae; a != ae; ++a) {
-            const std::string tag = (*a)[0].str();
-            const float coverage = AttributeValue(tag, "coveragePercent");
-            const float level = AttributeValue(tag, "piercingProtectionLevel");
-            if (coverage <= 0.0f || level <= 0.0f) {
+    size_t pos = 0;
+    while ((pos = text.find('<', pos)) != std::string::npos) {
+        if (pos + 1 >= text.size() || !IsXmlNameStart(text[pos + 1])) {
+            ++pos;
+            continue;
+        }
+        const size_t openEnd = text.find('>', pos + 1);
+        if (openEnd == std::string::npos) {
+            return;
+        }
+        size_t nameEnd = pos + 1;
+        while (nameEnd < openEnd && IsXmlNameChar(text[nameEnd])) {
+            ++nameEnd;
+        }
+        const std::string tagName = text.substr(pos + 1, nameEnd - pos - 1);
+        if (tagName != "Armor" && tagName != "Helmet" && tagName != "HelmetNVG") {
+            pos = openEnd + 1;
+            continue;
+        }
+        const std::string closing = "</" + tagName + ">";
+        const size_t close = text.find(closing, openEnd + 1);
+        if (close == std::string::npos) {
+            pos = openEnd + 1;
+            continue;
+        }
+        const size_t closeEnd = close + closing.size();
+        static const char kArcOpen[] = "<ProtectionArc";
+        size_t at = openEnd + 1;
+        while ((at = text.find(kArcOpen, at)) != std::string::npos && at < close) {
+            const size_t afterName = at + sizeof(kArcOpen) - 1;
+            if (afterName >= close || IsXmlNameChar(text[afterName])) {
+                at = afterName;
                 continue;
             }
-            if (kind == "Armor") {
-                if (level > AutoArmorReferenceMax) {
-                    AutoArmorReferenceMax = level;
-                }
-            } else if (level > AutoHelmetReferenceMax) {
-                AutoHelmetReferenceMax = level;
+            const size_t tagEnd = text.find('>', afterName);
+            if (tagEnd == std::string::npos || tagEnd >= close) {
+                break;
             }
+            const std::string tag = text.substr(at, tagEnd - at + 1);
+            const float coverage = AttributeValue(tag, "coveragePercent");
+            const float level = AttributeValue(tag, "piercingProtectionLevel");
+            if (coverage > 0.0f && level > 0.0f) {
+                if (tagName == "Armor") {
+                    if (level > AutoArmorReferenceMax) {
+                        AutoArmorReferenceMax = level;
+                    }
+                } else if (level > AutoHelmetReferenceMax) {
+                    AutoHelmetReferenceMax = level;
+                }
+            }
+            at = tagEnd + 1;
         }
+        pos = closeEnd;
     }
 }
 

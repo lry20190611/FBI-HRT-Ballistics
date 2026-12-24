@@ -1391,8 +1391,17 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         }
     }
     if (const wchar_t* gameDir = api->GetGameDir()) {
+        LARGE_INTEGER scanStart{}, scanEnd{}, scanFrequency{};
+        QueryPerformanceFrequency(&scanFrequency);
+        QueryPerformanceCounter(&scanStart);
         pen::LoadEquipmentSoundRadii(gameDir);
         pen::LoadArmorReferenceMaxima(gameDir);
+        QueryPerformanceCounter(&scanEnd);
+        const double scanMs = scanFrequency.QuadPart > 0
+            ? static_cast<double>(scanEnd.QuadPart - scanStart.QuadPart) * 1000.0 /
+                  static_cast<double>(scanFrequency.QuadPart)
+            : 0.0;
+        api->Log("equipment XML scan: %.1f ms", scanMs);
     }
     if (g_settings.armorEnabled) {
         if (g_settings.debug || g_settings.armorDebugLog) {
