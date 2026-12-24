@@ -194,6 +194,9 @@ inline dk2ml::Field<int32_t> GameRenderer_particlesPool{
     "GameRenderer", "m_particlesPool", dk2ml::Optional};
 inline dk2ml::Global<void*> g_pRenderer{"g_pRenderer", dk2ml::Optional};
 inline dk2ml::Global<void*> g_pObjectLibrary{"g_pObjectLibrary", dk2ml::Optional};
+// Replay clock: GameCommon::m_gameTime is the mission time in milliseconds, both while playing and replaying.
+inline dk2ml::Global<void*> g_pGameClient{"g_pGameClient", dk2ml::Optional};
+inline dk2ml::Field<int32_t> GameCommon_gameTime{"GameCommon", "m_gameTime", dk2ml::Optional};
 
 // --- game fields ---
 

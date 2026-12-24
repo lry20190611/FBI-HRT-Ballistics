@@ -1126,6 +1126,7 @@ bool LoadSettings()
 void OnMapLoaded(const DK2ML_Event*, void*)
 {
     pen::ResetAllState();
+    pen::ReplayOnMapLoaded();
 }
 
 void OnGuiLoaded(const DK2ML_Event*, void*)
@@ -1160,6 +1161,9 @@ void OnFrame(const DK2ML_Event* event, void*)
     pen::SpawnPendingFx();
     pen::FlushDelayedHitSounds();
     pen::FlushDelayedNearMissSounds();
+    if (replaying) {
+        pen::ReplayTick();
+    }
 }
 
 cfg::Settings* PluginSettings()
@@ -1227,6 +1231,9 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         api->Log("SAFE MODE: no hooks, no options and no events are installed; nothing can change how the game runs");
         return 0;
     }
+
+    const bool replayData = dk2ml::AddReplayData(api, "lry.fhb.soundfx", pen::ReplaySave, pen::ReplayLoad);
+    api->Log("replay sound/FX recording: %s", replayData ? "on" : "unavailable (loader lacks API 3 replay data)");
 
     // Triview Assault ships its own native DLL and replaces the aiming/firing path. When it is in the process, keep
     // this plugin to surface penetration only: no human hit-flag changes and no client damage hook, so the two do not

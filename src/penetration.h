@@ -14,6 +14,7 @@
 #pragma once
 
 #include <atomic>
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstring>
@@ -22,6 +23,7 @@
 #include <regex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "config.h"
 #include "game.h"
@@ -152,6 +154,7 @@ struct Shot {
     bool passedHumanForSound = false; // earlier ray pass(es) of this shot went through a human body
     void* ammo = nullptr;
     void* tracerTemplate = nullptr; // source weapon's tracerTemplate resolved to a ParticleSystem_Template
+    const char* tracerTemplateName = nullptr; // stable template name, saved in replay events instead of its pointer
     bool overpenSaved = false;
     unsigned char overpenOld = 0;
     // The shot's own ray: every later bullet query of this shot starts where the first one did.
@@ -228,6 +231,308 @@ inline Shot::ShieldLayer* ShieldLayerFor(Shot* shot, void* target)
 inline const DK2ML_API* g_api = nullptr;
 inline cfg::Settings* g_config = nullptr;
 inline void SetSettings(cfg::Settings* settings) { g_config = settings; }
+
+// --- replay of FHB sound and particle outputs -------------------------------------------------------------
+// The game replays recorded orders; it does not rerun the plugin's shot/damage simulation. dk2ml's replay data lets
+// us save the resolved FHB outputs (sound ids, particle spawns and ricochet tracers) with the mission game time and
+// play them back at the same time. GameCommon::m_gameTime is the cookbook's clock for both live play and replay.
+enum ReplayEventType : uint8_t { ReplayEventFx = 1, ReplayEventTracer = 2, ReplayEventSound = 3 };
+
+struct ReplayEvent {
+    int32_t timeMs = 0;
+    uint8_t type = 0;
+    uint8_t fxKind = 0; // Fx: index into the six resolved particle templates (native or FHB single-burst)
+    g::Vec3 position{};
+    g::Vec3 direction{}; // Tracer: displacement vector from start to the reflected hit (direction + length)
+    g::Matrix3 rotation{};
+    float volume = 1.0f;
+    uint8_t ignoreCamera = 0;
+    std::string id; // Sound id or tracer ParticleSystem_Template name
+};
+
+constexpr uint8_t kReplayMagic[4] = {'F', 'H', 'B', 'R'};
+constexpr uint16_t kReplayVersion = 1;
+constexpr uint32_t kReplayHeaderSize = 16;
+inline std::vector<uint8_t> g_replayRecord; // live mission, in record order
+inline uint32_t g_replayRecordCount = 0;
+inline uint32_t g_replayRecordDropped = 0;
+inline std::vector<ReplayEvent> g_replayEvents; // loaded replay, sorted by time
+inline size_t g_replayCursor = 0;
+inline int32_t g_replayLastMs = -1;
+inline bool g_replayPendingStart = false;
+inline bool g_replayEmptyLogged = false;
+inline bool g_replayFirstEventLogged = false;
+inline std::atomic<long> g_replayPlayed{0};
+
+inline bool ReplayIsReplaying()
+{
+    return g_api && dk2ml::IsReplaying(g_api);
+}
+
+inline int32_t ReplayGameTimeMs()
+{
+    if (!g::g_pGameClient.Resolved() || !g::GameCommon_gameTime.Resolved()) {
+        return -1;
+    }
+    void* client = *g::g_pGameClient;
+    if (!client) {
+        return -1;
+    }
+    return dk2ml::At<int32_t>(client, g::GameCommon_gameTime.Offset());
+}
+
+inline bool ReplayCanAppend(size_t bytes)
+{
+    return kReplayHeaderSize + g_replayRecord.size() + bytes <= DK2ML_REPLAY_MAX_DATA;
+}
+
+template <typename T>
+inline void ReplayAppendPod(std::vector<uint8_t>& out, const T& value)
+{
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(&value);
+    out.insert(out.end(), p, p + sizeof(T));
+}
+
+template <typename T>
+inline void ReplayAppendPod(const T& value)
+{
+    ReplayAppendPod(g_replayRecord, value);
+}
+
+inline void ReplayAppendString(const std::string& value)
+{
+    uint16_t length = static_cast<uint16_t>(value.size() > 0xFFFFu ? 0xFFFFu : value.size());
+    ReplayAppendPod(length);
+    g_replayRecord.insert(g_replayRecord.end(), value.data(), value.data() + length);
+}
+
+inline bool ReplayReadString(dk2ml::ByteReader& reader, std::string* out)
+{
+    uint16_t length = 0;
+    if (!reader.Get(&length) || length > 1024) {
+        return false;
+    }
+    out->resize(length);
+    return length == 0 || reader.Bytes(&(*out)[0], length);
+}
+
+inline int32_t ReplayEventTimeNow()
+{
+    if (ReplayIsReplaying()) {
+        return -1;
+    }
+    return ReplayGameTimeMs();
+}
+
+inline void ReplayNoteDropped()
+{
+    if (g_replayRecordDropped++ == 0 && g_api) {
+        g_api->Log("replay: FHB sound/FX log reached the 1 MiB loader limit; later events are not recorded");
+    }
+}
+
+inline void ReplayRecordFx(uint8_t templateKind, const g::Vec3& position, const g::Matrix3& rotation)
+{
+    const int32_t now = ReplayEventTimeNow();
+    if (now < 0 || templateKind >= 6) {
+        return;
+    }
+    const size_t bytes = 4 + 1 + 1 + sizeof(g::Vec3) + sizeof(g::Matrix3);
+    if (!ReplayCanAppend(bytes)) {
+        ReplayNoteDropped();
+        return;
+    }
+    ReplayAppendPod(now);
+    uint8_t type = ReplayEventFx;
+    ReplayAppendPod(type);
+    ReplayAppendPod(templateKind);
+    ReplayAppendPod(position);
+    ReplayAppendPod(rotation);
+    ++g_replayRecordCount;
+}
+
+inline void ReplayRecordTracer(const char* name, const g::Vec3& start, const g::Vec3& direction)
+{
+    const int32_t now = ReplayEventTimeNow();
+    if (now < 0 || !name || !*name) {
+        return;
+    }
+    const size_t length = std::strlen(name);
+    if (length > 1024) {
+        return;
+    }
+    const size_t bytes = 4 + 1 + 2 + length + sizeof(g::Vec3) + sizeof(g::Vec3);
+    if (!ReplayCanAppend(bytes)) {
+        ReplayNoteDropped();
+        return;
+    }
+    ReplayAppendPod(now);
+    uint8_t type = ReplayEventTracer;
+    ReplayAppendPod(type);
+    ReplayAppendString(name);
+    ReplayAppendPod(start);
+    ReplayAppendPod(direction);
+    ++g_replayRecordCount;
+}
+
+inline void ReplayRecordSound(const std::string& id, const g::Vec3& position, float volume, bool ignoreCamera)
+{
+    const int32_t now = ReplayEventTimeNow();
+    if (now < 0 || id.empty() || id.size() > 1024) {
+        return;
+    }
+    const size_t bytes = 4 + 1 + 2 + id.size() + sizeof(g::Vec3) + 4 + 1;
+    if (!ReplayCanAppend(bytes)) {
+        ReplayNoteDropped();
+        return;
+    }
+    ReplayAppendPod(now);
+    uint8_t type = ReplayEventSound;
+    ReplayAppendPod(type);
+    ReplayAppendString(id);
+    ReplayAppendPod(position);
+    ReplayAppendPod(volume);
+    uint8_t ignored = ignoreCamera ? 1 : 0;
+    ReplayAppendPod(ignored);
+    ++g_replayRecordCount;
+}
+
+// Called by the loader after it wrote the mission's replay file. Only the current mission recording is saved.
+inline void ReplaySave(DK2ML_ReplayWriter* out, void*)
+{
+    if (!g_api || !out) {
+        return;
+    }
+    std::vector<uint8_t> packet;
+    packet.reserve(kReplayHeaderSize + g_replayRecord.size());
+    packet.insert(packet.end(), kReplayMagic, kReplayMagic + sizeof(kReplayMagic));
+    ReplayAppendPod(packet, kReplayVersion);
+    uint16_t reserved16 = 0;
+    ReplayAppendPod(packet, reserved16);
+    uint32_t count = g_replayRecordCount;
+    // Write all four header fields explicitly below (kept simple and independent of struct padding).
+    ReplayAppendPod(packet, count);
+    uint32_t reserved32 = 0;
+    ReplayAppendPod(packet, reserved32);
+    packet.insert(packet.end(), g_replayRecord.begin(), g_replayRecord.end());
+    const DK2ML_Status status = g_api->ReplayWrite(out, packet.data(), packet.size());
+    if (status == DK2ML_OK) {
+        g_api->Log("replay: saved FHB sound/FX log: %u events, %llu bytes, %u dropped", g_replayRecordCount,
+                   static_cast<unsigned long long>(packet.size()), g_replayRecordDropped);
+    } else {
+        g_api->Log("replay: could not save FHB sound/FX log (status=%d)", static_cast<int>(status));
+    }
+}
+
+// Called by the loader when a replay starts (also on restart and skip). The bytes can be from another player,
+// so all counts and lengths are validated through ByteReader before anything is kept.
+inline void ReplayLoad(const void* data, size_t size, void*)
+{
+    g_replayEvents.clear();
+    g_replayCursor = 0;
+    g_replayLastMs = -1;
+    g_replayPendingStart = true;
+    g_replayEmptyLogged = false;
+    g_replayFirstEventLogged = false;
+    g_replayPlayed.store(0);
+    if (!g_api) {
+        return;
+    }
+    auto fail = [&](const char* why) {
+        g_replayEvents.clear();
+        g_api->Log("replay: ignoring invalid FHB sound/FX data (%s, %llu bytes)", why,
+                   static_cast<unsigned long long>(size));
+    };
+    if (!data || size < kReplayHeaderSize) {
+        g_api->Log("replay: this replay has no FHB sound/FX data (older replay or recording was unavailable)");
+        g_replayEmptyLogged = true;
+        return;
+    }
+    dk2ml::ByteReader reader{data, size};
+    uint8_t magic[4]{};
+    if (!reader.Bytes(magic, sizeof(magic))) {
+        fail("header");
+        return;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (magic[i] != kReplayMagic[i]) {
+            fail("wrong magic");
+            return;
+        }
+    }
+    uint16_t version = 0;
+    uint16_t reserved16 = 0;
+    uint32_t count = 0;
+    uint32_t reserved32 = 0;
+    if (!reader.Get(&version) || !reader.Get(&reserved16) || !reader.Get(&count) || !reader.Get(&reserved32)) {
+        fail("short header");
+        return;
+    }
+    if (version != kReplayVersion) {
+        fail("unknown version");
+        return;
+    }
+    if (count > size / 5 + 1 || count > 200000u) {
+        fail("bad count");
+        return;
+    }
+    g_replayEvents.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        ReplayEvent event;
+        uint8_t type = 0;
+        if (!reader.Get(&event.timeMs) || !reader.Get(&type)) {
+            fail("truncated event");
+            return;
+        }
+        event.type = type;
+        if (type == ReplayEventFx) {
+            if (!reader.Get(&event.fxKind) || event.fxKind >= 6 || !reader.Bytes(&event.position, sizeof(g::Vec3)) ||
+                !reader.Bytes(&event.rotation, sizeof(g::Matrix3))) {
+                fail("bad FX event");
+                return;
+            }
+        } else if (type == ReplayEventTracer) {
+            if (!ReplayReadString(reader, &event.id) || !reader.Bytes(&event.position, sizeof(g::Vec3)) ||
+                !reader.Bytes(&event.direction, sizeof(g::Vec3)) || event.id.empty()) {
+                fail("bad tracer event");
+                return;
+            }
+        } else if (type == ReplayEventSound) {
+            if (!ReplayReadString(reader, &event.id) || !reader.Bytes(&event.position, sizeof(g::Vec3)) ||
+                !reader.Get(&event.volume) || !reader.Get(&event.ignoreCamera) || event.ignoreCamera > 1 ||
+                event.id.empty()) {
+                fail("bad sound event");
+                return;
+            }
+        } else {
+            fail("unknown event type");
+            return;
+        }
+        g_replayEvents.push_back(std::move(event));
+    }
+    std::stable_sort(g_replayEvents.begin(), g_replayEvents.end(),
+                     [](const ReplayEvent& a, const ReplayEvent& b) { return a.timeMs < b.timeMs; });
+    if (g_api) {
+        g_api->Log("replay: loaded FHB sound/FX log: %u events, %llu bytes, time %d..%d ms", count,
+                   static_cast<unsigned long long>(size), g_replayEvents.empty() ? 0 : g_replayEvents.front().timeMs,
+                   g_replayEvents.empty() ? 0 : g_replayEvents.back().timeMs);
+    }
+}
+
+// MAP_LOADED: the live mission starts with a fresh recording log. Replay playback keeps its separately loaded list;
+// the cursor restarts in case MAP_LOADED fires just after the replay load callback.
+inline void ReplayOnMapLoaded()
+{
+    g_replayRecord.clear();
+    g_replayRecordCount = 0;
+    g_replayRecordDropped = 0;
+    g_replayCursor = 0;
+    g_replayLastMs = -1;
+    g_replayPendingStart = true;
+    g_replayEmptyLogged = false;
+    g_replayFirstEventLogged = false;
+    g_replayPlayed.store(0);
+}
 
 struct SoundIdCacheEntry {
     std::string token;
@@ -445,6 +750,7 @@ inline bool PlaySoundById(const std::string& id, const g::Vec3& position, float 
         (!g::SoundPlay.Resolved() && !g::SoundQueuePlay.Resolved())) {
         return false;
     }
+    ReplayRecordSound(id, position, volume, ignoreCamera);
     struct alignas(8) HashString {
         const char* text;
         uint32_t hash;
@@ -1050,6 +1356,7 @@ inline thread_local bool g_ownFxSpawn = false;
 enum { MAX_TRACERS = 64 };
 struct TracerRequest {
     void* templ;
+    const char* templName;
     g::Vec3 start;
     g::Vec3 direction;
 };
@@ -1115,12 +1422,12 @@ inline void PushFx(int material, const g::Vec3& position, const g::Vec3& directi
     g_fx[g_fxCount++] = request;
 }
 
-inline void PushTracer(void* templ, const g::Vec3& start, const g::Vec3& direction)
+inline void PushTracer(void* templ, const char* templName, const g::Vec3& start, const g::Vec3& direction)
 {
     if (!templ || g_tracerCount >= MAX_TRACERS) {
         return;
     }
-    g_tracers[g_tracerCount++] = TracerRequest{templ, start, direction};
+    g_tracers[g_tracerCount++] = TracerRequest{templ, templName, start, direction};
 }
 
 struct RawParticleSystemId {
@@ -1169,7 +1476,9 @@ inline void SpawnPendingFx()
         for (int i = 0; i < tracerCount; ++i) {
             const TracerRequest& tracer = g_tracers[i];
             if (tracer.templ) {
-                SpawnNativeTracer(renderer, tracer.templ, tracer.start, tracer.direction);
+                if (SpawnNativeTracer(renderer, tracer.templ, tracer.start, tracer.direction)) {
+                    ReplayRecordTracer(tracer.templName, tracer.start, tracer.direction);
+                }
             }
         }
     }
@@ -1231,7 +1540,118 @@ inline void SpawnPendingFx()
         g::SpawnParticles(renderer, templates[kind], request.position, &request.rotation);
         g_ownFxSpawn = false;
         g_fxSpawned.fetch_add(1);
+        ReplayRecordFx(static_cast<uint8_t>(kind), request.position, request.rotation);
     }
+}
+
+inline bool ReplaySpawnFx(uint8_t templateKind, const g::Vec3& position, const g::Matrix3& rotation)
+{
+    static const char* const names[6] = {"Hit_Wall", "Hit_Wood", "Hit_Metal",
+                                         "FHB_ImpactWall", "FHB_ImpactWood", "FHB_ImpactMetal"};
+    if (templateKind >= 6 || !g::ParticleTemplate.Resolved() || !g::SpawnParticles.Resolved() ||
+        !g::g_pRenderer.Resolved() || !g::g_pObjectLibrary.Resolved()) {
+        return false;
+    }
+    void* library = *g::g_pObjectLibrary;
+    void* renderer = *g::g_pRenderer;
+    if (!library || !renderer) {
+        return false;
+    }
+    static void* templates[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    static void* loadedFrom = nullptr;
+    if (loadedFrom != library) {
+        loadedFrom = library;
+        for (void*& entry : templates) {
+            entry = nullptr;
+        }
+    }
+    if (!templates[templateKind]) {
+        templates[templateKind] = g::ParticleTemplate(library, names[templateKind]);
+    }
+    if (!templates[templateKind]) {
+        return false;
+    }
+    g_ownFxSpawn = true;
+    g::SpawnParticles(renderer, templates[templateKind], position, &rotation);
+    g_ownFxSpawn = false;
+    return true;
+}
+
+inline bool ReplaySpawnTracer(const std::string& name, const g::Vec3& start, const g::Vec3& direction)
+{
+    if (name.empty() || !g::ParticleTemplate.Resolved() || !g::g_pRenderer.Resolved() ||
+        !g::g_pObjectLibrary.Resolved()) {
+        return false;
+    }
+    void* library = *g::g_pObjectLibrary;
+    void* renderer = *g::g_pRenderer;
+    if (!library || !renderer) {
+        return false;
+    }
+    void* templ = g::ParticleTemplate(library, name.c_str());
+    return templ && SpawnNativeTracer(renderer, templ, start, direction);
+}
+
+// Called from the frame event while a replay is playing. Events are emitted at their recorded mission game time.
+inline void ReplayTick()
+{
+    if (!g_api || !dk2ml::IsReplaying(g_api)) {
+        return;
+    }
+    if (g_replayEvents.empty()) {
+        if (!g_replayEmptyLogged) {
+            g_replayEmptyLogged = true;
+            g_api->Log("replay: no FHB sound/FX events to play (older replay or no effects were generated)");
+        }
+        return;
+    }
+    const int32_t now = ReplayGameTimeMs();
+    if (now < 0) {
+        static std::atomic<long> clockLogs{0};
+        if (clockLogs.fetch_add(1) < 2) {
+            g_api->Log("replay: FHB sound/FX clock unavailable (GameCommon::m_gameTime)");
+        }
+        return;
+    }
+    const bool rewound = !g_replayPendingStart && now < g_replayLastMs;
+    if (g_replayPendingStart || rewound) {
+        g_replayCursor = 0;
+        // On a skipped/restarted replay, land at the target without firing all elapsed sounds at once. A normal
+        // start has a small game time, so events from the first frame are still played.
+        if (rewound || now > 500) {
+            while (g_replayCursor < g_replayEvents.size() && g_replayEvents[g_replayCursor].timeMs < now) {
+                ++g_replayCursor;
+            }
+        }
+        if (g_replayPendingStart) {
+            g_api->Log("replay: FHB sound/FX timeline started at %d ms: %llu events (%d..%d ms), %llu skipped",
+                       now, static_cast<unsigned long long>(g_replayEvents.size()), g_replayEvents.front().timeMs,
+                       g_replayEvents.back().timeMs, static_cast<unsigned long long>(g_replayCursor));
+            g_replayPendingStart = false;
+        }
+        g_replayLastMs = now;
+    }
+    while (g_replayCursor < g_replayEvents.size() && g_replayEvents[g_replayCursor].timeMs <= now) {
+        const ReplayEvent& event = g_replayEvents[g_replayCursor++];
+        bool played = false;
+        if (event.type == ReplayEventFx) {
+            played = ReplaySpawnFx(event.fxKind, event.position, event.rotation);
+        } else if (event.type == ReplayEventTracer) {
+            played = ReplaySpawnTracer(event.id, event.position, event.direction);
+        } else if (event.type == ReplayEventSound) {
+            PlaySoundById(event.id, event.position, event.volume, event.ignoreCamera != 0);
+            played = true;
+        }
+        if (played) {
+            g_replayPlayed.fetch_add(1);
+            if (!g_replayFirstEventLogged) {
+                g_replayFirstEventLogged = true;
+                g_api->Log("replay: first FHB event played at %d ms (recorded at %d ms, type=%u)",
+                           now, event.timeMs, static_cast<unsigned>(event.type));
+            }
+        }
+    }
+    g_replayLastMs = now;
 }
 
 // The native bullet impact effect is spawned separately from FHB's single-emitter entry burst. Suppress only native
@@ -3565,7 +3985,7 @@ inline void Apply(Trace& trace, int* count)
                                         break;
                                     }
                                 }
-                                PushTracer(shot->tracerTemplate, params.origin,
+                                PushTracer(shot->tracerTemplate, shot->tracerTemplateName, params.origin,
                                            g::Vec3{bounced.x * tracerDistance, bounced.y * tracerDistance,
                                                    bounced.z * tracerDistance});
                             }
@@ -3705,7 +4125,7 @@ inline void Apply(Trace& trace, int* count)
                                     break;
                                 }
                             }
-                            PushTracer(shot->tracerTemplate, params.origin,
+                            PushTracer(shot->tracerTemplate, shot->tracerTemplateName, params.origin,
                                        g::Vec3{bounced.x * tracerDistance, bounced.y * tracerDistance,
                                                bounced.z * tracerDistance});
                         }
@@ -4461,6 +4881,7 @@ inline int FirePre(DK2ML_Regs* regs, void*)
     shot->ammo = g::Firearm_ammo(firearm);
     const char* tracerName = nullptr;
     shot->tracerTemplate = ResolveFirearmTracerTemplate(firearm, &tracerName);
+    shot->tracerTemplateName = tracerName;
     if (shot->tracerTemplate) {
         static std::atomic<long> tracerLogs{0};
         if (tracerLogs.fetch_add(1) < 4 && g_api) {
