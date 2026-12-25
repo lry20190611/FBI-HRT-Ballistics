@@ -10,8 +10,8 @@ FBI HRT Ballistics（FBI HRT 弹道学）—— 子弹穿透 / 伤害衰减 / �
 
 运行条件
 --------
-1. Door Kickers 2 1.15（game version 115）。
-2. dk2ml Modloader v2.0.3：游戏根目录下要有 dk2ml.dll、dbghelp.dll，
+1. Door Kickers 2 1.16（game version 116）。
+2. dk2ml Modloader v2.1.0：游戏根目录下要有 dk2ml.dll、dbghelp.dll，
    以及匹配的符号文件（DoorKickers2.pdb 或 dk2ml-symbols-*.dk2sym）。
 
 安装

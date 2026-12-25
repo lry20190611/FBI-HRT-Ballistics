@@ -25,9 +25,9 @@ Requirements
 
 ------------
 
-1. Door Kickers 2 1.15 (game version 115).
+1. Door Kickers 2 1.16 (game version 116).
 
-2. dk2ml Modloader v2.0.3: dk2ml.dll and dbghelp.dll in the game folder, plus the matching symbol file
+2. dk2ml Modloader v2.1.0: dk2ml.dll and dbghelp.dll in the game folder, plus the matching symbol file
 
    (DoorKickers2.pdb or dk2ml-symbols-*.dk2sym).
 

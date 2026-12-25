@@ -65,7 +65,7 @@ FHB 自帶材質命中、護甲、跳彈與近失彈音效，多數材質另有�
 [h1]致謝[/h1]
 口徑對應的牆體與木門機率參考 Wall Penetrating；插件、配置生成器與編輯器使用 DeepSeek Harness 開發。
 
-適用於 Door Kickers 2 1.15（game version 115）與 dk2ml v2.0.3。
+適用於 Door Kickers 2 1.16（game version 116）與 dk2ml v2.1.0。
 
 [h2]Links[/h2]
 [list]

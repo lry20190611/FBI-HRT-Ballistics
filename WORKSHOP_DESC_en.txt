@@ -65,7 +65,7 @@ Requires the Door Kickers 2 Modloader (dk2ml.dll, dbghelp.dll and the matching s
 [h2]Credits[/h2]
 Per-calibre wall and wooden-door chances are based on Wall Penetrating. Plugin, configuration generator and editor were developed with DeepSeek Harness.
 
-Made for Door Kickers 2 1.15 (game version 115) with dk2ml v2.0.3.
+Made for Door Kickers 2 1.16 (game version 116) with dk2ml v2.1.0.
 
 [h2]Links[/h2]
 [list]

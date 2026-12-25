@@ -16,8 +16,8 @@ A native [dk2ml](https://github.com/gabrweu/doorkickers-modloader) plugin for **
 
 ## Requirements
 
-- Door Kickers 2 **1.15** (game version 115)
-- [dk2ml Modloader](https://github.com/gabrweu/doorkickers-modloader) v2.0.3 or a compatible build: `dk2ml.dll`, `dbghelp.dll`, and the matching symbols (`DoorKickers2.pdb` or `dk2ml-symbols-*.dk2sym`) in the game root.
+- Door Kickers 2 **1.16** (game version 116)
+- [dk2ml Modloader](https://github.com/gabrweu/doorkickers-modloader) v2.1.0 or a compatible build: `dk2ml.dll`, `dbghelp.dll`, and the matching symbols (`DoorKickers2.pdb` or `dk2ml-symbols-*.dk2sym`) in the game root.
 - The optional editor is a contained `.NET Framework` WinForms executable; no runtime installation is needed on Windows 10/11.
 
 ## Installation
@@ -117,7 +117,7 @@ install.ps1          Prepare the local mods_upload folder
 
 ## Building from source
 
-Requirements: Windows, Visual Studio 2022 (Desktop development with C++ / MSVC x64), CMake 3.20+, Ninja, and the dk2ml headers. The default CMake source expects the repository at `<DoorKickers2>\mods_upload\<repo folder>` and automatically selects the newest installed `<DoorKickers2>\dk2ml-template-for-devs-v*\dk2ml` developer template (currently v2.0.3).
+Requirements: Windows, Visual Studio 2022 (Desktop development with C++ / MSVC x64), CMake 3.20+, Ninja, and the dk2ml headers. The default CMake source expects the repository at `<DoorKickers2>\mods_upload\<repo folder>` and automatically selects the newest installed `<DoorKickers2>\dk2ml-template-for-devs-v*\dk2ml` developer template (currently v2.1.0).
 
 ```powershell
 cd "<DoorKickers2>\mods_upload\FBI-HRT-Ballistics"

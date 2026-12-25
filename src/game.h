@@ -111,7 +111,7 @@ struct FirearmTarget {
 };
 static_assert(sizeof(FirearmTarget) == 224, "AI::sFirearmTarget is 224 bytes");
 
-// Human_Server::sCommand, used to read the 1.15 command queue for the knocked-back state.
+// Human_Server::sCommand, used to read the 1.16 command queue for the knocked-back state.
 struct Command {
     int32_t type;              // +0
     int32_t i1;                // +4

@@ -65,7 +65,7 @@ Door Kickers 2 Modloader（dk2ml.dll、dbghelp.dll、対応するシンボルフ
 [h2]クレジット[/h2]
 口径ごとの壁と木製ドアの確率は Wall Penetrating を参考にしています。プラグイン、設定生成器、エディターは DeepSeek Harness で開発しました。
 
-Door Kickers 2 1.15（game version 115）および dk2ml v2.0.3 向け。
+Door Kickers 2 1.16（game version 116）および dk2ml v2.1.0 向け。
 
 [h2]Links[/h2]
 [list]

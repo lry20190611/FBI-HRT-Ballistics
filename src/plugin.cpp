@@ -24,7 +24,7 @@
 #include "defaults_generated.h"
 
 // The loader reads this without running plugin code: name, version, author and the game build it was made for.
-DK2ML_PLUGIN_MANIFEST(DK2ML_API_VERSION, "FBI HRT Ballistics", "1.0.0", "20190611", "", 115);
+DK2ML_PLUGIN_MANIFEST(DK2ML_API_VERSION, "FBI HRT Ballistics", "1.0.0", "20190611", "", 116);
 
 namespace {
 

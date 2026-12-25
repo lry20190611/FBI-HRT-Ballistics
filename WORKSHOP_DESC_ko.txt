@@ -65,7 +65,7 @@ Door Kickers 2 Modloader(dk2ml.dll, dbghelp.dll, 해당 심볼 파일)가 필요
 [h2]제작[/h2]
 구경별 벽과 나무 문 확률은 Wall Penetrating을 참고했습니다. 플러그인, 설정 생성기, 에디터는 DeepSeek Harness로 개발했습니다.
 
-Door Kickers 2 1.15(game version 115), dk2ml v2.0.3용.
+Door Kickers 2 1.16(game version 116), dk2ml v2.1.0용.
 
 [h2]Links[/h2]
 [list]
