@@ -293,7 +293,6 @@ inline dk2ml::Field<uint8_t> Human_isArrested{"Human_Server", "m_isArrested", dk
 inline dk2ml::Field<uint8_t> Human_isControlable{"Human_Server", "m_isControlable", dk2ml::Optional};
 inline dk2ml::Field<int32_t> Human_suppressedStatus{"Human_Server", "m_suppressedStatus", dk2ml::Optional};
 inline dk2ml::Field<float> Human_suppressionAmount{"Human_Server", "m_suppressionAmount", dk2ml::Optional};
-inline dk2ml::Field<uint32_t> GameServer_serverTime{"GameServer", "m_serverTime", dk2ml::Optional};
 inline dk2ml::Fn<void(void*, const Vec3*)> CmdAimInDirection{"Human_Server::CmdAimInDirection",
                                                               dk2ml::Optional};
 inline dk2ml::Fn<void(void*)> Human_ReadyFirearm{"?Human_ReadyFirearm@AI@@YAXPEAVHuman_Server@@@Z",

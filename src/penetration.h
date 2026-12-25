@@ -2088,7 +2088,7 @@ inline bool PassWall(Trace& trace, int* countOut, int anchor, g::Vec3* exitPoint
 // stored; the strongest one is used.
 inline bool IsStunned(void* human)
 {
-    if (!human || !g::Human_stunnedUntil.Resolved() || !g::GameServer_serverTime.Resolved() ||
+    if (!human || !g::Human_stunnedUntil.Resolved() || !g::GameCommon_gameTime.Resolved() ||
         !g::g_pGameServer.Resolved()) {
         return false;
     }
@@ -2100,7 +2100,9 @@ inline bool IsStunned(void* human)
     if (until <= 0) {
         return false;
     }
-    const int32_t now = static_cast<int32_t>(g::GameServer_serverTime(server));
+    // Human_Server::CmdStun writes until = g_pGameServer->GameCommon::m_gameTime (offset +8) + duration.
+    // GameServer::m_serverTime is a different clock and made flashbang stuns look unexpired/always false.
+    const int32_t now = dk2ml::At<int32_t>(server, g::GameCommon_gameTime.Offset());
     return until > now;
 }
 
