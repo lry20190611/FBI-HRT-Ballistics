@@ -209,6 +209,8 @@ inline dk2ml::Fn<bool(void*)> ActionBreacherShotgunEnd{"ActionWP_Server::ActionB
 inline dk2ml::Fn<void*(void*)> ActionWP_GetOwner{"ActionWP_Server::GetOwner", dk2ml::Optional};
 inline dk2ml::Enum HumanCmdKnockedBack{"eHumanCommand", "HUMAN_CMD_KNOCKED_BACK", dk2ml::Optional};
 inline dk2ml::Field<uint8_t> GotoMoving{"AI::sGoto", "isMoving", dk2ml::Optional};
+inline dk2ml::Field<int32_t> Brain_eBrainType{"AI::Brain", "m_eBrainType", dk2ml::Optional};
+inline dk2ml::Field<void*> BrainNPC_currentBehavior{"AI::BrainNPC", "m_currentBehavior", dk2ml::Optional};
 inline dk2ml::Enum GotoReached{"AI::sGoto::eStatus", "REACHED_TARGET"};
 inline dk2ml::Global<void*> Door_typeList{"Door_Server::typeList", dk2ml::Optional};
 inline dk2ml::Field<int32_t> Door_state{"Door_Server", "m_eDoorState", dk2ml::Optional};

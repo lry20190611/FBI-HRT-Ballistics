@@ -2168,20 +2168,21 @@ inline bool IsBeingControlled(void* human)
     if (g::Human_isControlable.Resolved() && g::Human_isControlable(human)) {
         return true;
     }
-    if (!g::Human_brain.Resolved()) {
+    if (!g::Human_brain.Resolved() || !g::Brain_eBrainType.Resolved() ||
+        !g::BrainNPC_currentBehavior.Resolved() || !g::HashedString_pString.Resolved()) {
         return false;
     }
     void* brain = g::Human_brain(human);
     if (!brain) {
         return false;
     }
-    if (dk2ml::At<int32_t>(brain, 16) != 1) {
+    if (dk2ml::At<int32_t>(brain, g::Brain_eBrainType.Offset()) != 1) {
         return false; // EBrain_NPC only; BrainPlayer has a different layout at +48
     }
-    // AI::BrainNPC::m_currentBehavior at +48; sBehaviorDefinition::name is a
-    // HashedString whose first field is the raw char*.
-    void* behavior = dk2ml::At<void*>(brain, 48);
-    const char* name = behavior ? dk2ml::At<const char*>(behavior, 0) : nullptr;
+    // AI::BrainNPC::m_currentBehavior (not m_activeActivity at +0x48). sBehaviorDefinition::name is a HashedString.
+    void* behavior = dk2ml::At<void*>(brain, g::BrainNPC_currentBehavior.Offset());
+    const char* name =
+        behavior ? dk2ml::At<const char*>(behavior, g::HashedString_pString.Offset()) : nullptr;
     return name && std::strcmp(name, "BeingControlled") == 0;
 }
 
