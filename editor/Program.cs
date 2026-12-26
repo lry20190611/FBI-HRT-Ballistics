@@ -77,6 +77,7 @@ namespace WallPenEditor
         public bool WallBreachArea = true;
         public int WallBreachRegionCm = 40;
         public int WallBreachRadiusCm = 80;
+        public int WallBreakRadiusCm = 55;
         public int MaxObstacles = 2;
         public int AttenWall = 75;
         public int AttenWood = 85;
@@ -267,6 +268,7 @@ namespace WallPenEditor
                         else if (Eq(key, "wall_breach_area")) { model.WallBreachArea = value != "0"; }
                         else if (Eq(key, "wall_breach_region_cm")) { model.WallBreachRegionCm = ToInt(value, model.WallBreachRegionCm); }
                         else if (Eq(key, "wall_breach_radius_cm")) { model.WallBreachRadiusCm = ToInt(value, model.WallBreachRadiusCm); }
+                        else if (Eq(key, "wall_break_radius_cm")) { model.WallBreakRadiusCm = ToInt(value, model.WallBreakRadiusCm); }
                         else { model.GeneralExtras.Add(key + "=" + value); }
                         break;
                     case "limits":
@@ -405,6 +407,10 @@ namespace WallPenEditor
             if (WallBreachRadiusCm < 5 || WallBreachRadiusCm > 500)
             {
                 errors.Add("Wall breach blast radius must be 5 to 500 cm");
+            }
+            if (WallBreakRadiusCm < 5 || WallBreakRadiusCm > 500)
+            {
+                errors.Add("Wall breach hole radius must be 5 to 500 cm");
             }
             CheckChances(AttenWallRaw, "damage kept wall", errors);
             CheckChances(AttenWoodRaw, "damage kept wood", errors);
@@ -553,6 +559,7 @@ namespace WallPenEditor
             text.AppendLine("wall_breach_area=" + (WallBreachArea ? "1" : "0"));
             text.AppendLine("wall_breach_region_cm=" + WallBreachRegionCm.ToString());
             text.AppendLine("wall_breach_radius_cm=" + WallBreachRadiusCm.ToString());
+            text.AppendLine("wall_break_radius_cm=" + WallBreakRadiusCm.ToString());
             foreach (string extra in GeneralExtras)
             {
                 text.AppendLine(extra);
@@ -704,6 +711,7 @@ namespace WallPenEditor
         private readonly CheckBox _wallBreachArea = new CheckBox();
         private readonly NumericUpDown _wallBreachRegionCm = new NumericUpDown();
         private readonly NumericUpDown _wallBreachRadiusCm = new NumericUpDown();
+        private readonly NumericUpDown _wallBreakRadiusCm = new NumericUpDown();
         private readonly NumericUpDown _maxObstacles = new NumericUpDown();
         private readonly TextBox _attenWall = new TextBox();
         private readonly TextBox _attenWood = new TextBox();
@@ -791,7 +799,9 @@ namespace WallPenEditor
             "  by wall, caliber and local region, then fires one wall-only explosive breach at the caliber\r\n" +
             "  threshold; off restores the old immediate per-wall counter. Region tolerance (cm) merges\r\n" +
             "  nearby hits on the wall plane; blast radius (cm) also selects neighboring wall segments.\r\n" +
-            "  Explosive amount/type/force stay in wall_break_damage / wall_break_type / wall_break_force.\r\n" +
+            "  Native hole radius (cm) maps to Damage.radius and controls how large a hole Wall_Server cuts\r\n" +
+            "  (55 = the game's 0.55 m EffectRange; 0 gives no hole). Explosive amount/type/force stay in\r\n" +
+            "  wall_break_damage / wall_break_type / wall_break_force; radius is wall_break_radius_cm.\r\n" +
             "  Damage kept: share of damage a bullet keeps after each crossed layer. 75,55,35 in wall\r\n" +
             "  means 75% behind one wall, 55% behind two and 35% behind three.\r\n" +
             "  Penetration attenuation: share of armour-penetration value kept after each layer; it feeds\r\n" +
@@ -1731,11 +1741,14 @@ namespace WallPenEditor
             _wallBreachRegionCm.Maximum = 500;
             _wallBreachRadiusCm.Minimum = 5;
             _wallBreachRadiusCm.Maximum = 500;
+            _wallBreakRadiusCm.Minimum = 5;
+            _wallBreakRadiusCm.Maximum = 500;
             _breakWalls.CheckedChanged += delegate
             {
                 _wallBreachArea.Enabled = _breakWalls.Checked;
                 _wallBreachRegionCm.Enabled = _breakWalls.Checked && _wallBreachArea.Checked;
                 _wallBreachRadiusCm.Enabled = _breakWalls.Checked && _wallBreachArea.Checked;
+                _wallBreakRadiusCm.Enabled = _breakWalls.Checked;
             };
             _wallBreachArea.CheckedChanged += delegate
             {
@@ -1751,6 +1764,7 @@ namespace WallPenEditor
             AddHeaderRow(grid, "Wall breaching");
             AddPairRow(grid, "Enabled (break_walls)", _breakWalls, "Area-based hits", _wallBreachArea);
             AddPairRow(grid, "Region tolerance (cm)", _wallBreachRegionCm, "Blast radius (cm)", _wallBreachRadiusCm);
+            AddPairRow(grid, "Native hole radius (cm)", _wallBreakRadiusCm, "", null);
             AddHeaderRow(grid, "Damage kept");
             AddPairRow(grid, "wall (%)", _attenWall, "wood (%)", _attenWood);
             AddPairRow(grid, "metal (%)", _attenMetal, "fence (%)", _attenFence);
@@ -1951,9 +1965,11 @@ namespace WallPenEditor
             _wallBreachArea.Checked = _model.WallBreachArea;
             _wallBreachRegionCm.Value = Clamp(_model.WallBreachRegionCm, 5, 500);
             _wallBreachRadiusCm.Value = Clamp(_model.WallBreachRadiusCm, 5, 500);
+            _wallBreakRadiusCm.Value = Clamp(_model.WallBreakRadiusCm, 5, 500);
             _wallBreachArea.Enabled = _model.BreakWalls;
             _wallBreachRegionCm.Enabled = _model.BreakWalls && _model.WallBreachArea;
             _wallBreachRadiusCm.Enabled = _model.BreakWalls && _model.WallBreachArea;
+            _wallBreakRadiusCm.Enabled = _model.BreakWalls;
             _maxObstacles.Value = Clamp(_model.MaxObstacles, 1, 8);
             _humanMode.Value = Clamp(_model.HumanMode, 0, 2);
             _friendlyFire.Checked = _model.FriendlyFire;
@@ -2297,6 +2313,7 @@ namespace WallPenEditor
             _model.WallBreachArea = _wallBreachArea.Checked;
             _model.WallBreachRegionCm = (int)_wallBreachRegionCm.Value;
             _model.WallBreachRadiusCm = (int)_wallBreachRadiusCm.Value;
+            _model.WallBreakRadiusCm = (int)_wallBreakRadiusCm.Value;
             ReadListField(_attenWall, out _model.AttenWallRaw, out _model.AttenWall);
             ReadListField(_attenWood, out _model.AttenWoodRaw, out _model.AttenWood);
             ReadListField(_attenMetal, out _model.AttenMetalRaw, out _model.AttenMetal);

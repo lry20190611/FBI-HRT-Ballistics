@@ -340,6 +340,7 @@ inline dk2ml::Field<Vec3> Damage_fromPos{"Entity_Common::Damage", "fromPos"};
 inline dk2ml::Field<Vec3> Damage_fromDir{"Entity_Common::Damage", "fromDir"};
 inline dk2ml::Field<float> Damage_force{"Entity_Common::Damage", "force"};
 inline dk2ml::Field<float> Damage_critChance{"Entity_Common::Damage", "critChance"};
+inline dk2ml::Field<float> Damage_radius{"Entity_Common::Damage", "radius", dk2ml::Optional};
 inline dk2ml::Field<float> Damage_suppressionScale{"Entity_Common::Damage", "suppressionScale", dk2ml::Optional};
 // The entity that dealt the hit: the shooter whose group decides whether the game applies the damage.
 inline dk2ml::Field<void*> Damage_pOwner{"Entity_Common::Damage", "pOwner", dk2ml::Optional};

@@ -1410,6 +1410,10 @@ inline void BreakSurface(void* entity, const g::RaycastResult& hit)
         dk2ml::At<float>(damage, g::Damage_damage.Offset()) = static_cast<float>(g_config->wallBreakDamage);
         dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = g_config->wallBreakType;
         dk2ml::At<float>(damage, g::Damage_force.Offset()) = static_cast<float>(g_config->wallBreakForce);
+        if (g::Damage_radius.Resolved()) {
+            dk2ml::At<float>(damage, g::Damage_radius.Offset()) =
+                static_cast<float>(g_config->wallBreakRadiusCm) * 0.01f;
+        }
         dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset()) = hit.position;
         dk2ml::At<g::Vec3>(damage, g::Damage_fromDir.Offset()) = hit.normal;
     } else {
@@ -1442,6 +1446,10 @@ inline bool BreakWallOnly(void* wall, const g::Vec3& hitPosition, const g::Vec3&
     dk2ml::At<float>(damage, g::Damage_damage.Offset()) = static_cast<float>(g_config->wallBreakDamage);
     dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = g_config->wallBreakType;
     dk2ml::At<float>(damage, g::Damage_force.Offset()) = static_cast<float>(g_config->wallBreakForce);
+    if (g::Damage_radius.Resolved()) {
+        dk2ml::At<float>(damage, g::Damage_radius.Offset()) =
+            static_cast<float>(g_config->wallBreakRadiusCm) * 0.01f;
+    }
     dk2ml::At<g::Vec3>(damage, g::Damage_hitPos.Offset()) = hitPosition;
     dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset()) = fromPosition;
     dk2ml::At<g::Vec3>(damage, g::Damage_fromDir.Offset()) = fromDirection;
@@ -1537,11 +1545,12 @@ inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
     const long burst = g_wallBreachBursts.fetch_add(1);
     if (g_api && burst < 16) {
         const char* name = g::TemplateName(fired.entity);
-        g_api->Log("wall breach burst: %s at (%.2f, %.2f, %.2f), radius %.2f m, %d wall(s), damage %d type %d force %d, isWall %d wallFn %d entityFn %d",
+        g_api->Log("wall breach burst: %s at (%.2f, %.2f, %.2f), search %.2f m, %d wall(s), damage %d type %d force %d radius %.2f m, isWall %d wallFn %d entityFn %d radiusFn %d",
                    name ? name : "?", fired.center.x, fired.center.y, fired.center.z, blastRadius, applied,
                    g_config->wallBreakDamage, g_config->wallBreakType, g_config->wallBreakForce,
+                   static_cast<float>(g_config->wallBreakRadiusCm) * 0.01f,
                    IsWallEntity(fired.entity) ? 1 : 0, g::WallTakeDamage.Resolved() ? 1 : 0,
-                   g::EntityTakeDamage.Resolved() ? 1 : 0);
+                   g::EntityTakeDamage.Resolved() ? 1 : 0, g::Damage_radius.Resolved() ? 1 : 0);
     }
 }
 

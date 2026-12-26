@@ -183,6 +183,8 @@ struct Settings {
     bool wallBreachArea = true;
     int wallBreachRegionCm = 40;
     int wallBreachRadiusCm = 80;
+    // Native Damage.radius used by Wall_Server::TakeDamage to cut the wall hole (0.55 m = the game's EffectRange).
+    int wallBreakRadiusCm = 55;
     // Load the plugin but install nothing (no hooks, no options, no events): the isolation switch for a game that stops
     // accepting input after the in-game restart. Off by default; set safe_mode=1 to test without this plugin.
     bool safeMode = false;
@@ -839,6 +841,14 @@ inline bool Parse(const std::string& text, Settings* out)
                 }
                 if (out->wallBreachRadiusCm > 500) {
                     out->wallBreachRadiusCm = 500;
+                }
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_break_radius_cm")) {
+                out->wallBreakRadiusCm = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->wallBreakRadiusCm < 5) {
+                    out->wallBreakRadiusCm = 5;
+                }
+                if (out->wallBreakRadiusCm > 500) {
+                    out->wallBreakRadiusCm = 500;
                 }
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "safe_mode")) {
                 out->safeMode = value != "0";
