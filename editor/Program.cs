@@ -77,7 +77,7 @@ namespace WallPenEditor
         public bool WallBreachArea = true;
         public int WallBreachRegionCm = 40;
         public int WallBreachRadiusCm = 80;
-        public int WallBreakRadiusCm = 55;
+        public int WallBreakRadiusCm = 25;
         public int MaxObstacles = 2;
         public int AttenWall = 75;
         public int AttenWood = 85;
@@ -800,7 +800,7 @@ namespace WallPenEditor
             "  threshold; off restores the old immediate per-wall counter. Region tolerance (cm) merges\r\n" +
             "  nearby hits on the wall plane; blast radius (cm) also selects neighboring wall segments.\r\n" +
             "  Native hole radius (cm) maps to Damage.radius and controls how large a hole Wall_Server cuts\r\n" +
-            "  (55 = the game's 0.55 m EffectRange; 0 gives no hole). Explosive amount/type/force stay in\r\n" +
+            "  (default25 = 0.25 m; 0 gives no hole). Explosive amount/type/force stay in\r\n" +
             "  wall_break_damage / wall_break_type / wall_break_force; radius is wall_break_radius_cm.\r\n" +
             "  Damage kept: share of damage a bullet keeps after each crossed layer. 75,55,35 in wall\r\n" +
             "  means 75% behind one wall, 55% behind two and 35% behind three.\r\n" +

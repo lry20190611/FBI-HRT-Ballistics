@@ -183,8 +183,9 @@ struct Settings {
     bool wallBreachArea = true;
     int wallBreachRegionCm = 40;
     int wallBreachRadiusCm = 80;
-    // Native Damage.radius used by Wall_Server::TakeDamage to cut the wall hole (0.55 m = the game's EffectRange).
-    int wallBreakRadiusCm = 55;
+    // Native Damage.radius used by Wall_Server::TakeDamage to cut the wall hole. 0.25 m gives a moderate hole;
+    // the game's EffectRange value 0.55 m produced a much larger breach than wanted.
+    int wallBreakRadiusCm = 25;
     // Load the plugin but install nothing (no hooks, no options, no events): the isolation switch for a game that stops
     // accepting input after the in-game restart. Off by default; set safe_mode=1 to test without this plugin.
     bool safeMode = false;
