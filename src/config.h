@@ -178,6 +178,11 @@ struct Settings {
     // 0 sends the breach damage through the generic entity damage entry (the path a bullet uses), 1 through
     // Wall_Server::TakeDamage directly.
     int wallBreakPath = 0;
+    // Area-based wall breaching: record hits in a small region on the same wall and fire one wall-only
+    // explosive breach when the per-caliber threshold is reached. false keeps the old immediate per-wall count.
+    bool wallBreachArea = true;
+    int wallBreachRegionCm = 40;
+    int wallBreachRadiusCm = 80;
     // Load the plugin but install nothing (no hooks, no options, no events): the isolation switch for a game that stops
     // accepting input after the in-game restart. Off by default; set safe_mode=1 to test without this plugin.
     bool safeMode = false;
@@ -817,6 +822,24 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->wallBreakForce = static_cast<int>(strtol(value.c_str(), nullptr, 10));
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_break_path")) {
                 out->wallBreakPath = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_breach_area")) {
+                out->wallBreachArea = value != "0";
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_breach_region_cm")) {
+                out->wallBreachRegionCm = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->wallBreachRegionCm < 5) {
+                    out->wallBreachRegionCm = 5;
+                }
+                if (out->wallBreachRegionCm > 500) {
+                    out->wallBreachRegionCm = 500;
+                }
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_breach_radius_cm")) {
+                out->wallBreachRadiusCm = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->wallBreachRadiusCm < 5) {
+                    out->wallBreachRadiusCm = 5;
+                }
+                if (out->wallBreachRadiusCm > 500) {
+                    out->wallBreachRadiusCm = 500;
+                }
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "safe_mode")) {
                 out->safeMode = value != "0";
             }

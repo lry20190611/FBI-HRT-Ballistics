@@ -73,6 +73,10 @@ namespace WallPenEditor
         public bool Options = true;
         public bool HookBullet = true;
         public bool HookDamage = true;
+        public bool BreakWalls = false;
+        public bool WallBreachArea = true;
+        public int WallBreachRegionCm = 40;
+        public int WallBreachRadiusCm = 80;
         public int MaxObstacles = 2;
         public int AttenWall = 75;
         public int AttenWood = 85;
@@ -259,6 +263,10 @@ namespace WallPenEditor
                         else if (Eq(key, "options")) { model.Options = value != "0"; }
                         else if (Eq(key, "hook_bullet")) { model.HookBullet = value != "0"; }
                         else if (Eq(key, "hook_damage")) { model.HookDamage = value != "0"; }
+                        else if (Eq(key, "break_walls")) { model.BreakWalls = value != "0"; }
+                        else if (Eq(key, "wall_breach_area")) { model.WallBreachArea = value != "0"; }
+                        else if (Eq(key, "wall_breach_region_cm")) { model.WallBreachRegionCm = ToInt(value, model.WallBreachRegionCm); }
+                        else if (Eq(key, "wall_breach_radius_cm")) { model.WallBreachRadiusCm = ToInt(value, model.WallBreachRadiusCm); }
                         else { model.GeneralExtras.Add(key + "=" + value); }
                         break;
                     case "limits":
@@ -389,6 +397,14 @@ namespace WallPenEditor
             if (MaxObstacles < 1 || MaxObstacles > 8)
             {
                 errors.Add("Maximum obstacles must be 1 to 8");
+            }
+            if (WallBreachRegionCm < 5 || WallBreachRegionCm > 500)
+            {
+                errors.Add("Wall breach region tolerance must be 5 to 500 cm");
+            }
+            if (WallBreachRadiusCm < 5 || WallBreachRadiusCm > 500)
+            {
+                errors.Add("Wall breach blast radius must be 5 to 500 cm");
             }
             CheckChances(AttenWallRaw, "damage kept wall", errors);
             CheckChances(AttenWoodRaw, "damage kept wood", errors);
@@ -533,6 +549,10 @@ namespace WallPenEditor
             text.AppendLine("options=" + (Options ? "1" : "0"));
             text.AppendLine("hook_bullet=" + (HookBullet ? "1" : "0"));
             text.AppendLine("hook_damage=" + (HookDamage ? "1" : "0"));
+            text.AppendLine("break_walls=" + (BreakWalls ? "1" : "0"));
+            text.AppendLine("wall_breach_area=" + (WallBreachArea ? "1" : "0"));
+            text.AppendLine("wall_breach_region_cm=" + WallBreachRegionCm.ToString());
+            text.AppendLine("wall_breach_radius_cm=" + WallBreachRadiusCm.ToString());
             foreach (string extra in GeneralExtras)
             {
                 text.AppendLine(extra);
@@ -680,6 +700,10 @@ namespace WallPenEditor
         private readonly Label _ammoCount = new Label();
         private readonly CheckBox _enabled = new CheckBox();
         private readonly CheckBox _debug = new CheckBox();
+        private readonly CheckBox _breakWalls = new CheckBox();
+        private readonly CheckBox _wallBreachArea = new CheckBox();
+        private readonly NumericUpDown _wallBreachRegionCm = new NumericUpDown();
+        private readonly NumericUpDown _wallBreachRadiusCm = new NumericUpDown();
         private readonly NumericUpDown _maxObstacles = new NumericUpDown();
         private readonly TextBox _attenWall = new TextBox();
         private readonly TextBox _attenWood = new TextBox();
@@ -743,7 +767,7 @@ namespace WallPenEditor
             "  Armor AP gate: a body is not pierced while the ammunition's armour penetration is below\r\n" +
             "  this number; 0 disables the check.\r\n" +
             "  Wall breach hits: shots needed to open a wall for this caliber; 0 means this caliber cannot\r\n" +
-            "  breach walls. Wall breaching also requires break_walls=1 in penetration.ini (default 0).\r\n" +
+            "  breach walls. Turn on Enabled (break_walls) in Damage & general first (default off).\r\n" +
             "  Wood break shots: shots needed to break a wooden door; 0 means it never breaks for this\r\n" +
             "  caliber. The native breacher-shotgun action is left to the game.\r\n" +
             "  Ricochet scale (%): multiplies the final ricochet chance after the angle and material\r\n" +
@@ -763,6 +787,11 @@ namespace WallPenEditor
             "  Friendly fire lets teammates be hit; civilians/hostages/HVTs are separate settings in the\r\n" +
             "  in-game panel / penetration.ini.\r\n" +
             "  Default maximum obstacles: fallback limit for caliber groups without their own Limit.\r\n" +
+            "  Wall breaching: Enabled (break_walls) turns on wall destruction. Area-based hits groups hits\r\n" +
+            "  by wall, caliber and local region, then fires one wall-only explosive breach at the caliber\r\n" +
+            "  threshold; off restores the old immediate per-wall counter. Region tolerance (cm) merges\r\n" +
+            "  nearby hits on the wall plane; blast radius (cm) also selects neighboring wall segments.\r\n" +
+            "  Explosive amount/type/force stay in wall_break_damage / wall_break_type / wall_break_force.\r\n" +
             "  Damage kept: share of damage a bullet keeps after each crossed layer. 75,55,35 in wall\r\n" +
             "  means 75% behind one wall, 55% behind two and 35% behind three.\r\n" +
             "  Penetration attenuation: share of armour-penetration value kept after each layer; it feeds\r\n" +
@@ -1696,12 +1725,32 @@ namespace WallPenEditor
             _humanMode.Maximum = 2;
             _friendlyFire.Text = "Friendly fire hits teammates";
             _effects.Text = "Penetration spark and dust effects";
+            _breakWalls.Text = "Wall breaching enabled";
+            _wallBreachArea.Text = "Accumulate hits by wall region";
+            _wallBreachRegionCm.Minimum = 5;
+            _wallBreachRegionCm.Maximum = 500;
+            _wallBreachRadiusCm.Minimum = 5;
+            _wallBreachRadiusCm.Maximum = 500;
+            _breakWalls.CheckedChanged += delegate
+            {
+                _wallBreachArea.Enabled = _breakWalls.Checked;
+                _wallBreachRegionCm.Enabled = _breakWalls.Checked && _wallBreachArea.Checked;
+                _wallBreachRadiusCm.Enabled = _breakWalls.Checked && _wallBreachArea.Checked;
+            };
+            _wallBreachArea.CheckedChanged += delegate
+            {
+                _wallBreachRegionCm.Enabled = _breakWalls.Checked && _wallBreachArea.Checked;
+                _wallBreachRadiusCm.Enabled = _breakWalls.Checked && _wallBreachArea.Checked;
+            };
 
             AddHeaderRow(grid, "General");
             AddPairRow(grid, "Enabled", _enabled, "Debug log", _debug);
             AddPairRow(grid, "Default maximum obstacles", _maxObstacles,
                        "Human pass-through (0 off / 1 flag / 2 per body)", _humanMode);
             AddPairRow(grid, "Friendly fire", _friendlyFire, "Effects", _effects);
+            AddHeaderRow(grid, "Wall breaching");
+            AddPairRow(grid, "Enabled (break_walls)", _breakWalls, "Area-based hits", _wallBreachArea);
+            AddPairRow(grid, "Region tolerance (cm)", _wallBreachRegionCm, "Blast radius (cm)", _wallBreachRadiusCm);
             AddHeaderRow(grid, "Damage kept");
             AddPairRow(grid, "wall (%)", _attenWall, "wood (%)", _attenWood);
             AddPairRow(grid, "metal (%)", _attenMetal, "fence (%)", _attenFence);
@@ -1898,6 +1947,13 @@ namespace WallPenEditor
             _pathLabel.Text = _path + (File.Exists(_path) ? "" : "   (not created yet: Save writes it)");
             _enabled.Checked = _model.Enabled;
             _debug.Checked = _model.Debug;
+            _breakWalls.Checked = _model.BreakWalls;
+            _wallBreachArea.Checked = _model.WallBreachArea;
+            _wallBreachRegionCm.Value = Clamp(_model.WallBreachRegionCm, 5, 500);
+            _wallBreachRadiusCm.Value = Clamp(_model.WallBreachRadiusCm, 5, 500);
+            _wallBreachArea.Enabled = _model.BreakWalls;
+            _wallBreachRegionCm.Enabled = _model.BreakWalls && _model.WallBreachArea;
+            _wallBreachRadiusCm.Enabled = _model.BreakWalls && _model.WallBreachArea;
             _maxObstacles.Value = Clamp(_model.MaxObstacles, 1, 8);
             _humanMode.Value = Clamp(_model.HumanMode, 0, 2);
             _friendlyFire.Checked = _model.FriendlyFire;
@@ -2237,6 +2293,10 @@ namespace WallPenEditor
             _model.HumanMode = (int)_humanMode.Value;
             _model.FriendlyFire = _friendlyFire.Checked;
             _model.Effects = _effects.Checked;
+            _model.BreakWalls = _breakWalls.Checked;
+            _model.WallBreachArea = _wallBreachArea.Checked;
+            _model.WallBreachRegionCm = (int)_wallBreachRegionCm.Value;
+            _model.WallBreachRadiusCm = (int)_wallBreachRadiusCm.Value;
             ReadListField(_attenWall, out _model.AttenWallRaw, out _model.AttenWall);
             ReadListField(_attenWood, out _model.AttenWoodRaw, out _model.AttenWood);
             ReadListField(_attenMetal, out _model.AttenMetalRaw, out _model.AttenMetal);

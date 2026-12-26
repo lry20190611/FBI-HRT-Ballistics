@@ -38,6 +38,7 @@ FILETIME g_armorConfigTime{};
 bool g_uiDebug = false;
 bool g_uiRicochet = true;
 bool g_uiRicochetTracer = true;
+bool g_uiWallBreachArea = true;
 bool g_uiFriendlyFire = false;
 bool g_uiFriendlyCivilians = true;
 bool g_uiFriendlyHvt = true;
@@ -123,6 +124,7 @@ void SaveOptions(const DK2ML_Option*, void*)
     g_settings.debug = g_uiDebug;
     g_settings.ricochet = g_uiRicochet;
     g_settings.ricochetTracer = g_uiRicochetTracer;
+    g_settings.wallBreachArea = g_uiWallBreachArea;
     g_settings.friendlyFire = g_uiFriendlyFire;
     g_settings.friendlyFireCivilians = g_uiFriendlyCivilians;
     g_settings.friendlyFireHvt = g_uiFriendlyHvt;
@@ -211,6 +213,8 @@ void SaveOptions(const DK2ML_Option*, void*)
     WritePrivateProfileStringW(L"general", L"debug", g_uiDebug ? L"1" : L"0", g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"ricochet", g_uiRicochet ? L"1" : L"0", g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"ricochet_tracer", g_uiRicochetTracer ? L"1" : L"0",
+                               g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"wall_breach_area", g_uiWallBreachArea ? L"1" : L"0",
                                g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"friendly_fire", g_uiFriendlyFire ? L"1" : L"0",
                                g_configFile.c_str());
@@ -564,6 +568,15 @@ void AddOptions()
     ricochetTracer.value = &g_uiRicochetTracer;
     ricochetTracer.onChange = SaveOptions;
     AddOption(ricochetTracer);
+
+    DK2ML_Option wallBreachArea{};
+    wallBreachArea.structSize = sizeof(DK2ML_Option);
+    wallBreachArea.type = DK2ML_OPTION_BOOL;
+    wallBreachArea.label = "Area-based wall breaching";
+    wallBreachArea.tooltip = "Accumulate wall hits by local region; breach once after the caliber threshold. Off keeps immediate per-wall counting";
+    wallBreachArea.value = &g_uiWallBreachArea;
+    wallBreachArea.onChange = SaveOptions;
+    AddOption(wallBreachArea);
 
     DK2ML_Option friendlyHeader{};
     friendlyHeader.structSize = sizeof(DK2ML_Option);
@@ -1208,6 +1221,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     g_uiDebug = g_settings.debug;
     g_uiRicochet = g_settings.ricochet;
     g_uiRicochetTracer = g_settings.ricochetTracer;
+    g_uiWallBreachArea = g_settings.wallBreachArea;
     g_uiFriendlyFire = g_settings.friendlyFire;
     g_uiFriendlyCivilians = g_settings.friendlyFireCivilians;
     g_uiFriendlyHvt = g_settings.friendlyFireHvt;

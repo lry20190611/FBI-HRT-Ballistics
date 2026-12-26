@@ -1328,9 +1328,27 @@ struct DamageTrack {
 inline DamageTrack g_damage[MAX_DAMAGE_TRACK];
 inline int g_damageCount = 0;
 
+// Area-based wall breaching (wall_breach_area): hits are grouped by wall entity, caliber and a small region on
+// the wall. Reaching wall_break for that caliber fires one wall-only breach instead of destroying on every hit.
+enum { MAX_WALL_BREACH_REGIONS = 128 };
+struct WallBreachRegion {
+    void* entity = nullptr;
+    uint32_t entityId = 0;
+    int caliber = -1;
+    g::Vec3 center{};
+    g::Vec3 normal{};
+    int hits = 0;
+    unsigned long long lastHitMs = 0;
+};
+inline WallBreachRegion g_wallBreach[MAX_WALL_BREACH_REGIONS];
+inline int g_wallBreachCount = 0;
+inline std::atomic<long> g_wallBreachBursts{0};
+inline std::atomic<long> g_wallBreachDropped{0};
+
 inline void ResetDamageTracking()
 {
     g_damageCount = 0;
+    g_wallBreachCount = 0;
 }
 
 inline DamageTrack* TrackFor(void* entity)
@@ -1409,6 +1427,187 @@ inline void BreakSurface(void* entity, const g::RaycastResult& hit)
                    g_config->wallBreakForce, g_config->wallBreakPath);
     }
 }
+
+// Wall-only explosive damage for area-based breaching. Unlike DamageArea_Server::Trigger this deliberately
+// never touches Human_Server: only Wall_Server::TakeDamage receives the crafted DAMAGE_EXPLOSIVE hit.
+inline bool BreakWallOnly(void* wall, const g::Vec3& hitPosition, const g::Vec3& fromPosition,
+                          const g::Vec3& fromDirection)
+{
+    if (!g_config || !g_config->breakAction || !wall || !g::WallTakeDamage.Resolved()) {
+        return false;
+    }
+    unsigned char damage[104] = {};
+    dk2ml::At<float>(damage, g::Damage_damage.Offset()) = static_cast<float>(g_config->wallBreakDamage);
+    dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = g_config->wallBreakType;
+    dk2ml::At<float>(damage, g::Damage_force.Offset()) = static_cast<float>(g_config->wallBreakForce);
+    dk2ml::At<g::Vec3>(damage, g::Damage_hitPos.Offset()) = hitPosition;
+    dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset()) = fromPosition;
+    dk2ml::At<g::Vec3>(damage, g::Damage_fromDir.Offset()) = fromDirection;
+    g::WallTakeDamage(wall, damage);
+    return true;
+}
+
+inline void RemoveWallBreachRegionsNear(const g::Vec3& center, float radius)
+{
+    const float r2 = radius * radius;
+    int kept = 0;
+    for (int i = 0; i < g_wallBreachCount; ++i) {
+        const g::Vec3 d{g_wallBreach[i].center.x - center.x, g_wallBreach[i].center.y - center.y,
+                        g_wallBreach[i].center.z - center.z};
+        if (d.x * d.x + d.y * d.y + d.z * d.z <= r2) {
+            continue;
+        }
+        if (kept != i) {
+            g_wallBreach[kept] = g_wallBreach[i];
+        }
+        ++kept;
+    }
+    g_wallBreachCount = kept;
+}
+
+inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
+{
+    if (!g_config || !fired.entity) {
+        return;
+    }
+    const float blastRadius = static_cast<float>(std::max(5, std::min(500, g_config->wallBreachRadiusCm))) * 0.01f;
+    const float regionRadius =
+        static_cast<float>(std::max(5, std::min(500, g_config->wallBreachRegionCm))) * 0.01f;
+    void* targets[64] = {};
+    int targetCount = 0;
+    if (IsWallEntity(fired.entity)) {
+        targets[targetCount++] = fired.entity;
+    }
+    // The triggering wall is always included. Adjacent wall entities are selected by their origin distance; the
+    // native Wall_Server damage then decides and cuts the actual hole around the supplied hit point.
+    if (g::Wall_typeList.Resolved() && g::Entity_origin.Resolved()) {
+        auto* root = static_cast<g::GameNode*>(*g::Wall_typeList);
+        g::GameNode* node = root ? root->head : nullptr;
+        for (int guard = 0; node && node != root && guard < 8192 && targetCount < 64; ++guard) {
+            void* wall = node->owner;
+            node = node->next;
+            if (!wall || wall == fired.entity) {
+                continue;
+            }
+            bool duplicate = false;
+            for (int i = 0; i < targetCount; ++i) {
+                duplicate = duplicate || targets[i] == wall;
+            }
+            if (duplicate) {
+                continue;
+            }
+            const g::Vec3 p = g::Entity_origin(wall);
+            const float dx = p.x - fired.center.x;
+            const float dy = p.y - fired.center.y;
+            const float dz = p.z - fired.center.z;
+            if (dx * dx + dy * dy + dz * dz <= blastRadius * blastRadius) {
+                targets[targetCount++] = wall;
+            }
+        }
+    }
+    int applied = 0;
+    for (int i = 0; i < targetCount; ++i) {
+        void* wall = targets[i];
+        if (!IsWallEntity(wall)) {
+            continue;
+        }
+        g::Vec3 hitPos = fired.center;
+        g::Vec3 fromDir = fired.normal;
+        if (wall != fired.entity) {
+            const g::Vec3 p = g::Entity_origin(wall);
+            hitPos = p;
+            g::Vec3 d{fired.center.x - p.x, fired.center.y - p.y, fired.center.z - p.z};
+            const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (len > 0.001f) {
+                fromDir = g::Vec3{d.x / len, d.y / len, d.z / len};
+            }
+        }
+        if (BreakWallOnly(wall, hitPos, fired.center, fromDir)) {
+            ++applied;
+        }
+    }
+    RemoveWallBreachRegionsNear(fired.center, blastRadius + regionRadius);
+    const long burst = g_wallBreachBursts.fetch_add(1);
+    if (g_api && burst < 16) {
+        const char* name = g::TemplateName(fired.entity);
+        g_api->Log("wall breach burst: %s at (%.2f, %.2f, %.2f), radius %.2f m, %d wall(s), damage %d type %d force %d",
+                   name ? name : "?", fired.center.x, fired.center.y, fired.center.z, blastRadius, applied,
+                   g_config->wallBreakDamage, g_config->wallBreakType, g_config->wallBreakForce);
+    }
+}
+
+inline bool RecordWallBreachHit(void* entity, const g::Vec3& point, g::Vec3 hitNormal, int caliber, int threshold,
+                                const char* surfaceName)
+{
+    if (!g_config || !entity || threshold <= 0) {
+        return false;
+    }
+    const float regionRadius =
+        static_cast<float>(std::max(5, std::min(500, g_config->wallBreachRegionCm))) * 0.01f;
+    const float r2 = regionRadius * regionRadius;
+    const float nl = std::sqrt(hitNormal.x * hitNormal.x + hitNormal.y * hitNormal.y + hitNormal.z * hitNormal.z);
+    if (nl > 0.0001f) {
+        hitNormal.x /= nl;
+        hitNormal.y /= nl;
+        hitNormal.z /= nl;
+    }
+    int best = -1;
+    float bestD2 = r2;
+    for (int i = 0; i < g_wallBreachCount; ++i) {
+        WallBreachRegion& candidate = g_wallBreach[i];
+        if (candidate.entity != entity || candidate.caliber != caliber) {
+            continue;
+        }
+        const g::Vec3 d{point.x - candidate.center.x, point.y - candidate.center.y, point.z - candidate.center.z};
+        // Compare along the wall plane so bullets entering from either face still populate the same region.
+        const float along = d.x * candidate.normal.x + d.y * candidate.normal.y + d.z * candidate.normal.z;
+        const g::Vec3 tangent{d.x - candidate.normal.x * along, d.y - candidate.normal.y * along,
+                              d.z - candidate.normal.z * along};
+        const float d2 = tangent.x * tangent.x + tangent.y * tangent.y + tangent.z * tangent.z;
+        if (d2 <= bestD2) {
+            best = i;
+            bestD2 = d2;
+        }
+    }
+    if (best < 0) {
+        if (g_wallBreachCount < MAX_WALL_BREACH_REGIONS) {
+            best = g_wallBreachCount++;
+        } else {
+            best = 0;
+            for (int i = 1; i < g_wallBreachCount; ++i) {
+                if (g_wallBreach[i].lastHitMs < g_wallBreach[best].lastHitMs) {
+                    best = i;
+                }
+            }
+            g_wallBreach[best] = WallBreachRegion{};
+        }
+        g_wallBreach[best].entity = entity;
+        g_wallBreach[best].entityId = g::Entity_id.Resolved() ? g::Entity_id(entity) : 0;
+        g_wallBreach[best].caliber = caliber;
+        g_wallBreach[best].center = point;
+        g_wallBreach[best].normal = hitNormal;
+        g_wallBreach[best].hits = 1;
+    } else {
+        WallBreachRegion& rec = g_wallBreach[best];
+        const float oldHits = static_cast<float>(rec.hits);
+        rec.center.x = (rec.center.x * oldHits + point.x) / (oldHits + 1.0f);
+        rec.center.y = (rec.center.y * oldHits + point.y) / (oldHits + 1.0f);
+        rec.center.z = (rec.center.z * oldHits + point.z) / (oldHits + 1.0f);
+        rec.hits++;
+    }
+    g_wallBreach[best].lastHitMs = GetTickCount64();
+    if (g_wallBreach[best].hits < threshold) {
+        return false;
+    }
+    const WallBreachRegion fired = g_wallBreach[best];
+    if (g_breaks.fetch_add(1) < 12 && g_api) {
+        g_api->Log("wall breach: %s after %d hit(s) in a %.0f cm region (%s)", surfaceName ? surfaceName : "?", threshold,
+                   regionRadius * 100.0f, g_config->calibers[caliber].name.c_str());
+    }
+    TriggerWallBreachBurst(fired);
+    return true;
+}
+
 inline std::atomic<long> g_traceLog{0};
 
 // --- penetration effects: queued while the shot is simulated, spawned on the render side once per frame ---
@@ -4351,15 +4550,20 @@ inline void Apply(Trace& trace, int* count)
         // material). A small explosive-type hit at the impact point leaves a hole instead of removing the segment.
         const int wallBreak = settings.WallBreakShots(shot->caliber);
         if (material == cfg::MAT_WALL && g_config->breakWalls && wallBreak > 0) {
-            DamageTrack* wallTrack = TrackFor(surface);
-            wallTrack->shots += 1.0f;
-            if (wallTrack->shots >= static_cast<float>(wallBreak)) {
-                wallTrack->shots = 0.0f;
-                if (g_breaks.fetch_add(1) < 12) {
-                    g_api->Log("wall breach: %s after %d hit(s) (%s)", name ? name : "?", wallBreak,
-                               settings.calibers[shot->caliber].name.c_str());
+            if (g_config->wallBreachArea) {
+                RecordWallBreachHit(surface, trace.out[index].position, trace.out[index].normal, shot->caliber,
+                                    wallBreak, name);
+            } else {
+                DamageTrack* wallTrack = TrackFor(surface);
+                wallTrack->shots += 1.0f;
+                if (wallTrack->shots >= static_cast<float>(wallBreak)) {
+                    wallTrack->shots = 0.0f;
+                    if (g_breaks.fetch_add(1) < 12) {
+                        g_api->Log("wall breach: %s after %d hit(s) (%s)", name ? name : "?", wallBreak,
+                                   settings.calibers[shot->caliber].name.c_str());
+                    }
+                    BreakSurface(surface, trace.out[index]);
                 }
-                BreakSurface(surface, trace.out[index]);
             }
         }
         if (chance <= 0) {
@@ -6496,6 +6700,7 @@ inline void ResetAllState()
     g_delayedHitSoundCount = 0;
     g_delayedNearMissSoundCount = 0;
     g_damageCount = 0;
+    g_wallBreachCount = 0;
     for (CoverReaction& reaction : g_coverReactions) {
         reaction = CoverReaction{};
     }
