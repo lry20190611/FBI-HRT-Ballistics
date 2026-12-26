@@ -229,8 +229,15 @@ Add '; The mod grenade EffectRange uses damage=100 damageType=2 radius=0.55 for 
 Add 'wall_break_damage=100'
 Add 'wall_break_type=2'
 Add 'wall_break_force=200'
+Add 'wall_break_radius_cm=25'
 Add '; 0 = generic entity damage (the path a bullet uses), 1 = Wall_Server::TakeDamage directly.'
 Add 'wall_break_path=0'
+Add '; Wall breach shot table: 0 = Realistic (wall_break values), 1 = Destruction (about half).'
+Add 'wall_break_mode=0'
+Add '; Area-based wall breaching: accumulate hits in a regional bucket, then cut once on threshold.'
+Add 'wall_breach_area=1'
+Add 'wall_breach_region_cm=40'
+Add 'wall_breach_radius_cm=80'
 Add '; A hit closer to grazing than this many degrees is deflected instead of pierced.'
 Add 'ricochet=1'
 Add 'ricochet_angle=45'
@@ -445,7 +452,7 @@ foreach ($c in $calibers) {
     Add ("limit=" + $c.Limit)
     Add ("break_shots=" + $(if ($breakShots.ContainsKey($c.Name)) { $breakShots[$c.Name] } else { 0 }))
     # Wall breach: only full-power rifle rounds cut a hole, heavier ones need fewer hits. 0 = never.
-    $wallBreak = @{ '7.62x51' = 6; '6.8x51' = 5; '7.62x54R' = 6; '.303BRIT' = 6; '.338' = 3; '7.62x63' = 3; '.50BMG' = 2 }
+    $wallBreak = @{ '.50BMG' = 4; '12.7x108' = 4; '.338' = 12; '.338LM' = 12; '.338NM' = 12; '.338 AP' = 12; 'antimateriel AP' = 12; 'antimateriel JHP' = 12; '6.8x51' = 24; '7.62x51' = 24; '7.62x54R' = 24; '.303BRIT' = 24; '.300WM' = 24; '7.62x63' = 24; '6.5CM' = 24; '7.92x57' = 24; 'generic fullpower' = 24; 'fullpower AP' = 24; 'fullpower JHP' = 24; '.300PRC' = 24; '6.8SPC' = 60; '6mmARC' = 60; '6.5Grendel' = 60; '.50Beowulf' = 60; '12.7x55' = 60; '8.6BLK' = 60; '7.62x39' = 100; '9x39' = 100; '.300BLK' = 100; '7.92x33' = 100; 'intermediate AP' = 100; 'intermediate JHP' = 100; 'generic intermediate' = 100; '5.56x45' = 120; '5.45x39' = 120; '5.8x42' = 120; 'generic rifle' = 120; 'rifle AP' = 120; 'rifle JHP' = 120 }
     Add ("wall_break=" + $(if ($wallBreak.ContainsKey($c.Name)) { $wallBreak[$c.Name] } else { 0 }))
     Add ''
 }

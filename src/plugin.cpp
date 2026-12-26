@@ -39,6 +39,7 @@ bool g_uiDebug = false;
 bool g_uiRicochet = true;
 bool g_uiRicochetTracer = true;
 bool g_uiWallBreachArea = true;
+int g_uiWallBreachMode = 0; // 0 = Realistic, 1 = Destruction
 bool g_uiFriendlyFire = false;
 bool g_uiFriendlyCivilians = true;
 bool g_uiFriendlyHvt = true;
@@ -125,6 +126,14 @@ void SaveOptions(const DK2ML_Option*, void*)
     g_settings.ricochet = g_uiRicochet;
     g_settings.ricochetTracer = g_uiRicochetTracer;
     g_settings.wallBreachArea = g_uiWallBreachArea;
+    {
+        const int previousWallBreakMode = g_settings.wallBreakMode;
+        g_settings.wallBreakMode = g_uiWallBreachMode == 1 ? 1 : 0;
+        g_uiWallBreachMode = g_settings.wallBreakMode;
+        if (previousWallBreakMode != g_settings.wallBreakMode) {
+            pen::ResetWallBreachTracking();
+        }
+    }
     g_settings.friendlyFire = g_uiFriendlyFire;
     g_settings.friendlyFireCivilians = g_uiFriendlyCivilians;
     g_settings.friendlyFireHvt = g_uiFriendlyHvt;
@@ -215,6 +224,8 @@ void SaveOptions(const DK2ML_Option*, void*)
     WritePrivateProfileStringW(L"general", L"ricochet_tracer", g_uiRicochetTracer ? L"1" : L"0",
                                g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"wall_breach_area", g_uiWallBreachArea ? L"1" : L"0",
+                               g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"wall_break_mode", g_uiWallBreachMode == 1 ? L"1" : L"0",
                                g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"friendly_fire", g_uiFriendlyFire ? L"1" : L"0",
                                g_configFile.c_str());
@@ -577,6 +588,18 @@ void AddOptions()
     wallBreachArea.value = &g_uiWallBreachArea;
     wallBreachArea.onChange = SaveOptions;
     AddOption(wallBreachArea);
+
+    static const char* const wallBreakModeChoices[] = {"Realistic", "Destruction"};
+    DK2ML_Option wallBreakMode{};
+    wallBreakMode.structSize = sizeof(DK2ML_Option);
+    wallBreakMode.type = DK2ML_OPTION_CHOICE;
+    wallBreakMode.label = "Wall breach shot table";
+    wallBreakMode.tooltip = "Realistic (default) uses the per-caliber Wall breach hits values. Destruction needs about half (rounded up). AP and non-AP rounds of the same class use the same count.";
+    wallBreakMode.value = &g_uiWallBreachMode;
+    wallBreakMode.choices = wallBreakModeChoices;
+    wallBreakMode.choiceCount = 2;
+    wallBreakMode.onChange = SaveOptions;
+    AddOption(wallBreakMode);
 
     DK2ML_Option friendlyHeader{};
     friendlyHeader.structSize = sizeof(DK2ML_Option);
@@ -1222,6 +1245,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     g_uiRicochet = g_settings.ricochet;
     g_uiRicochetTracer = g_settings.ricochetTracer;
     g_uiWallBreachArea = g_settings.wallBreachArea;
+    g_uiWallBreachMode = g_settings.wallBreakMode == 1 ? 1 : 0;
     g_uiFriendlyFire = g_settings.friendlyFire;
     g_uiFriendlyCivilians = g_settings.friendlyFireCivilians;
     g_uiFriendlyHvt = g_settings.friendlyFireHvt;
@@ -1462,5 +1486,8 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
              g_settings.AttenuationAt(cfg::MAT_WOOD, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_METAL, 0) * 100.0f,
              g_settings.AttenuationAt(cfg::MAT_FENCE, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_HUMAN, 0) * 100.0f,
              g_settings.effects ? 1 : 0);
+    api->Log("wall breach shot table: %s, area mode %d, hole radius %.2f m",
+             g_settings.wallBreakMode == 1 ? "destruction" : "realistic", g_settings.wallBreachArea ? 1 : 0,
+             static_cast<float>(g_settings.wallBreakRadiusCm) * 0.01f);
     return 0;
 }

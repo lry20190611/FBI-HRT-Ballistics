@@ -796,8 +796,11 @@ namespace WallPenEditor
             "  in-game panel / penetration.ini.\r\n" +
             "  Default maximum obstacles: fallback limit for caliber groups without their own Limit.\r\n" +
             "  Wall breaching: Enabled (break_walls) turns on wall destruction. Area-based hits groups hits\r\n" +
-            "  by wall and local region. Each hit adds 1/wall_break for its caliber; mixed calibers add up\r\n" +
-            "  until progress reaches 1.00 (a 2-shot hit = 0.50, then a 6-shot caliber needs 3 more hits).\r\n" +
+            "  by wall and local region. Each hit adds 1/effective wall_break for its caliber; mixed calibers\r\n" +
+            "  add up until progress reaches 1.00 (a 2-shot hit = 0.50, then a 6-shot caliber needs 3 more).\r\n" +
+            "  Wall breach hits is the Realistic base table. In-game Wall breach shot table selects Realistic\r\n" +
+            "  (default) or Destruction (about half, rounded up: 4->2, 12->6, 24->12, 60->30, 100->50, 120->60).\r\n" +
+            "  AP and non-AP rounds of the same caliber class use the same count.\r\n" +
             "  Off restores the old immediate per-wall counter. Region tolerance (cm) merges\r\n" +
             "  nearby hits on the wall plane; blast radius (cm) also selects neighboring wall segments.\r\n" +
             "  Native hole radius (cm) maps to Damage.radius and controls how large a hole Wall_Server cuts\r\n" +

@@ -186,6 +186,8 @@ struct Settings {
     // Native Damage.radius used by Wall_Server::TakeDamage to cut the wall hole. 0.25 m gives a moderate hole;
     // the game's EffectRange value 0.55 m produced a much larger breach than wanted.
     int wallBreakRadiusCm = 25;
+    // Wall breach shot table: 0 = Realistic (the per-caliber wall_break values), 1 = Destruction (ceil(Realistic/2)).
+    int wallBreakMode = 0;
     // Load the plugin but install nothing (no hooks, no options, no events): the isolation switch for a game that stops
     // accepting input after the in-game restart. Off by default; set safe_mode=1 to test without this plugin.
     bool safeMode = false;
@@ -486,6 +488,10 @@ struct Settings {
         const Caliber& c = calibers[caliber];
         if (!c.enabled || c.wallBreakShots <= 0) {
             return 0;
+        }
+        if (wallBreakMode == 1) {
+            // Destruction is relative to the Realistic table, rounded up so even a single shot remains possible.
+            return (c.wallBreakShots + 1) / 2;
         }
         return c.wallBreakShots;
     }
@@ -851,6 +857,9 @@ inline bool Parse(const std::string& text, Settings* out)
                 if (out->wallBreakRadiusCm > 500) {
                     out->wallBreakRadiusCm = 500;
                 }
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "wall_break_mode")) {
+                out->wallBreakMode =
+                    Settings::EqualsIgnoreCase(value.c_str(), "destruction") || value == "1" ? 1 : 0;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "safe_mode")) {
                 out->safeMode = value != "0";
             }

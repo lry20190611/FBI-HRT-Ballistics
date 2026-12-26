@@ -1353,6 +1353,11 @@ inline void ResetDamageTracking()
     g_wallBreachCount = 0;
 }
 
+inline void ResetWallBreachTracking()
+{
+    g_wallBreachCount = 0;
+}
+
 inline DamageTrack* TrackFor(void* entity)
 {
     for (int i = 0; i < g_damageCount; ++i) {

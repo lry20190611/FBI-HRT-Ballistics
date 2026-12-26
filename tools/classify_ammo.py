@@ -85,6 +85,51 @@ NEW_GROUPS = {
     "launcher": ("launcher", (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (0,), 1, 0, 0),
 }
 
+WALL_BREAK_REALISTIC = {
+    '.50BMG': 4,
+    '12.7x108': 4,
+    '.338': 12,
+    '.338LM': 12,
+    '.338NM': 12,
+    '.338 AP': 12,
+    'antimateriel AP': 12,
+    'antimateriel JHP': 12,
+    '6.8x51': 24,
+    '7.62x51': 24,
+    '7.62x54R': 24,
+    '.303BRIT': 24,
+    '.300WM': 24,
+    '7.62x63': 24,
+    '6.5CM': 24,
+    '7.92x57': 24,
+    'generic fullpower': 24,
+    'fullpower AP': 24,
+    'fullpower JHP': 24,
+    '.300PRC': 24,
+    '6.8SPC': 60,
+    '6mmARC': 60,
+    '6.5Grendel': 60,
+    '.50Beowulf': 60,
+    '12.7x55': 60,
+    '8.6BLK': 60,
+    '7.62x39': 100,
+    '9x39': 100,
+    '.300BLK': 100,
+    '7.92x33': 100,
+    'intermediate AP': 100,
+    'intermediate JHP': 100,
+    'generic intermediate': 100,
+    '5.56x45': 120,
+    '5.45x39': 120,
+    '5.8x42': 120,
+    'generic rifle': 120,
+    'rifle AP': 120,
+    'rifle JHP': 120,
+}
+for _name, _wall_break in WALL_BREAK_REALISTIC.items():
+    if _name in NEW_GROUPS:
+        NEW_GROUPS[_name] = NEW_GROUPS[_name][:-1] + (_wall_break,)
+
 # Existing base group -> family.  Used for AP/JHP variants and generic fallbacks.
 FAMILY = {
     "unknown": None,
