@@ -704,71 +704,101 @@ namespace WallPenEditor
         private readonly Label _status = new Label();
 
         private const string HelpText =
-            "FBI HRT WP - how the settings work\r\n" +
+            "FBI HRT Ballistics - settings editor help\r\n" +
+            "For Door Kickers 2 1.16 with dk2ml v2.1.0.\r\n" +
+            "\r\n" +
+            "Tabs\r\n" +
+            "  Calibers & chances - per-caliber penetration, breakage and ricochet multiplier\r\n" +
+            "  Surfaces           - bind entity template names to materials\r\n" +
+            "  Ammo mapping       - map ammunition template names to caliber groups\r\n" +
+            "  Damage & general   - global switches, layer retention and limits\r\n" +
             "\r\n" +
             "Materials\r\n" +
             "  Every surface is an entity template name, bound to one material:\r\n" +
             "    wall       - masonry and concrete\r\n" +
-            "    wood       - wooden doors, planks, furniture\r\n" +
-            "    metal      - thin metal doors, gates and grates\r\n" +
-            "    fence      - thicker fence collision boxes\r\n" +
-            "    thickmetal - ordinary vehicles and garage doors\r\n" +
-            "    armorsteel - tanks, armoured vehicles, helicopters\r\n" +
-            "    human      - a body a shot may pass through (see Human below)\r\n" +
-            "    plastic    - fridges and other plastic furniture/appliances\r\n" +
-            "    soil       - sandbags; uses the fence-like penetration profile\r\n" +
-            "    glass      - reserved: passes through with no damage/AP loss and no FX (no entities mapped by default)\r\n" +
-            "    block      - an entity that stops bullets and is never penetrated\r\n" +
-            "    pass       - an entity removed from the hit list (window frames, trim)\r\n" +
-            "  Any entity the game builds can be listed, not only walls and doors.\r\n" +
-            "  Search name/Material filters the list. Load unbound scans game and mod entities\r\n" +
-            "  that are not in the list; Human entities are auto-classified as human.\r\n" +
-            "  The name must match the game data exactly, including spaces and case.\r\n" +
+            "    wood       - wooden doors, planks and furniture (wooden doors can break)\r\n" +
+            "    metal      - thin metal doors, gates, grates and metal fences\r\n" +
+            "    fence      - thick walls and barriers, stone/concrete barriers and most pillars\r\n" +
+            "    thickmetal - metal barricades, ordinary vehicles and garage doors\r\n" +
+            "    armorsteel - tanks, armoured vehicles and helicopters (normally never penetrated)\r\n" +
+            "    human      - bodies with their own pass-through chance (see Human)\r\n" +
+            "    plastic    - fridges and plastic furniture; thick-metal ballistics, wall-style FX\r\n" +
+            "    soil       - sandbags; fence ballistics, wall-style FX\r\n" +
+            "    glass      - reserved: 100% penetration, no damage/AP loss, no FX and never ricochets\r\n" +
+            "    block      - stops bullets and is never penetrated\r\n" +
+            "    pass       - removed from the hit list (window frames, trim, non-blocking decoration)\r\n" +
+            "  Any entity the game builds can be listed, not only walls and doors. No entities are mapped\r\n" +
+            "  to glass by default. The name must match game data exactly, including spaces and case.\r\n" +
+            "  Search name/Material filters the list. Load unbound scans game and mod entities that are\r\n" +
+            "  not in the list; Human entities are auto-classified as human.\r\n" +
             "\r\n" +
-            "Chances\r\n" +
-            "  Each caliber group has its own Wall, Wood, Metal, Fence, Thick metal, Armor steel\r\n" +
-            "  and Human chances, in percent.\r\n" +
+            "Calibers & chances\r\n" +
+            "  Each caliber group has its own chances for Wall, Wood, Metal, Fence, Thick metal,\r\n" +
+            "  Armor steel, Plastic, Soil and Glass, plus the Human chance, in percent.\r\n" +
             "  \"40,20\" means 40% at the first surface of that material and 20% at the second.\r\n" +
             "  The last value repeats when the limit allows more surfaces than listed.\r\n" +
-            "  A 0% stage stops the bullet there.\r\n" +
-            "  Ricochet scale is a percentage multiplier on the final angle + material ricochet chance:\r\n" +
-            "  100 = unchanged, 120 = +20%, 30 = 30% of normal, 0 disables ricochet for the group.\r\n" +
-            "\r\n" +
-            "Custom calibers\r\n" +
-            "  Add on the Calibers tab creates a new group (custom1, custom2, ...).\r\n" +
-            "  Map ammunition to it on the Ammo mapping tab: the Match column is a part of the\r\n" +
-            "  ammo template name, the Caliber column is the group name exactly as written here.\r\n" +
-            "  New ammo from another mod needs one line there; otherwise it uses \"default\".\r\n" +
-            "  Scan ammo button: saves the open config, scans the game + Workshop XML and adds\r\n" +
-            "  every missing ammo mapping automatically (needs Python 3 on PATH).\r\n" +
-            "\r\n" +
-            "Limit\r\n" +
-            "  How many surfaces one bullet of that caliber may cross (1 to 8).\r\n" +
+            "  A 0% stage stops the bullet there. Use Enabled to disable one group without deleting it.\r\n" +
+            "  Limit (1-8): how many surfaces one bullet of that caliber may cross. It overrides the\r\n" +
+            "  general default maximum for this group.\r\n" +
+            "  Armor AP gate: a body is not pierced while the ammunition's armour penetration is below\r\n" +
+            "  this number; 0 disables the check.\r\n" +
+            "  Wall breach hits: shots needed to open a wall for this caliber; 0 means this caliber cannot\r\n" +
+            "  breach walls. Wall breaching also requires break_walls=1 in penetration.ini (default 0).\r\n" +
+            "  Wood break shots: shots needed to break a wooden door; 0 means it never breaks for this\r\n" +
+            "  caliber. The native breacher-shotgun action is left to the game.\r\n" +
+            "  Ricochet scale (%): multiplies the final ricochet chance after the angle and material\r\n" +
+            "  adjustments. 100 = unchanged, 120 = 1.2x, 30 = 30% of normal, 0 = this group never ricochets.\r\n" +
             "\r\n" +
             "Human\r\n" +
-            "  Chances to pass through each human body, nearest first: \"80,55,35\" means\r\n" +
-            "  80% through the first body, 55% through the second, then 35%.\r\n" +
-            "  \"vanilla\" leaves the game's own behaviour alone.\r\n" +
-            "  Damage behind each crossed body is scaled by the human attenuation.\r\n" +
-            "  Armor AP gate: bodies are not pierced while the ammunition's armour penetration\r\n" +
-            "  is below that number; 0 disables the check.\r\n" +
+            "  Human chance is the chance to pass through each body, nearest first: \"80,55,35\" means\r\n" +
+            "  80% through the first body, 55% through the second, then 35%. \"vanilla\" keeps the game's\r\n" +
+            "  own behaviour. Damage behind each crossed body is scaled by the human attenuation.\r\n" +
+            "  Human pass-through in Damage & general selects the mode: 0 = off, 1 = the game's own flag\r\n" +
+            "  (one body), 2 = per-body chances using the values above.\r\n" +
             "\r\n" +
-            "Attenuation\r\n" +
-            "  The share of the damage a bullet keeps after crossing one surface.\r\n" +
-            "  75,55,35 means a hit behind one wall does 75% damage, behind two walls 55%.\r\n" +
-            "\r\n" +
-            "Penetration attenuation\r\n" +
-            "  The share of armor-penetration value kept after crossing a surface.\r\n" +
-            "  Same comma-separated per-layer list; lower values reduce later armor and shield AP rolls.\r\n" +
+            "Damage & general\r\n" +
+            "  Enabled switches the core penetration/ricochet module. Debug log writes detailed decisions\r\n" +
+            "  to the dk2ml log. Effects controls FHB impact dust/sparks; the native centre hit particles\r\n" +
+            "  are suppressed when FHB replaces them.\r\n" +
+            "  Friendly fire lets teammates be hit; civilians/hostages/HVTs are separate settings in the\r\n" +
+            "  in-game panel / penetration.ini.\r\n" +
+            "  Default maximum obstacles: fallback limit for caliber groups without their own Limit.\r\n" +
+            "  Damage kept: share of damage a bullet keeps after each crossed layer. 75,55,35 in wall\r\n" +
+            "  means 75% behind one wall, 55% behind two and 35% behind three.\r\n" +
+            "  Penetration attenuation: share of armour-penetration value kept after each layer; it feeds\r\n" +
+            "  later armour and shield rolls. Both lists accept up to 8 comma-separated percentages.\r\n" +
             "\r\n" +
             "Ammo mapping\r\n" +
-            "  Ammo template names are matched by part: the longest matching rule wins.\r\n" +
-            "  Anything unmatched uses the \"default\" caliber group.\r\n" +
-            "  Search name filters the Match column; Category filters the Caliber column.\r\n" +
+            "  Ammo template names are matched by part: the longest matching rule wins. Unmatched ammo\r\n" +
+            "  uses the \"default\" group. Search name filters Match; Category filters Caliber.\r\n" +
+            "  Add creates a new group (custom1, custom2, ...). Scan ammo saves the config, scans game and\r\n" +
+            "  Workshop XML and adds missing ammo mappings and groups (needs Python 3 on PATH).\r\n" +
             "\r\n" +
-            "After saving: fully quit the game and relaunch. The plugin reads the file only at start.\r\n" +
+            "More settings (not on these tabs)\r\n" +
+            "  The in-game Modloader > FBI HRT Ballistics panel and penetration.ini expose the full set.\r\n" +
+            "  - Ricochet: angle 45-85 degrees from the surface normal, per-material modifiers, damage/AP\r\n" +
+            "    fractions (50%/50%), 1% crit chance, 2 degree scatter and the ricochet tracer switch.\r\n" +
+            "  - Armour: armour penetration curve, blunt damage, torso/helmet arcs and limb fallback.\r\n" +
+            "  - Friendly fire categories, AI reactions, impact/near-miss sounds and tuning values.\r\n" +
+            "  - Replay: FHB records its sound and FX events into new replay files. Existing replays do\r\n" +
+            "    not contain them; native hit particles remain available in replays.\r\n" +
+            "  The editor keeps keys and sections it does not edit verbatim when saving.\r\n" +
             "\r\n" +
-            "Do not run FBI HRT WP together with Wall Penetrating: both change the same bullet path.";
+            "Saving, backups and logs\r\n" +
+            "  Save writes the open penetration.ini. Reload discards unsaved changes. Restore defaults\r\n" +
+            "  backs up the current file to the backups folder and restores the shipped defaults.\r\n" +
+            "  Fully quit and relaunch the game after edits via DoorKickers2_sandbox.exe (or the Sandbox\r\n" +
+            "  prompt).\r\n" +
+            "  Logs: %LOCALAPPDATA%\\KillHouseGames\\DoorKickers2\\dk2ml\\dk2ml.log (also in sandbox;\r\n" +
+            "  game folder dk2ml.log is no longer used by v2.1.0). Tail it while testing.\r\n" +
+            "  In v2.1.0, replacing a DLL changes its authorisation fingerprint: choose Continue at the\r\n" +
+            "  next start, or remove the mod's allow: line in dk2ml.ini to be asked again.\r\n" +
+            "\r\n" +
+            "Compatibility\r\n" +
+            "  Wall Penetrating can run alongside FHB. When detected, WallPen owns enemy AI and enemy-side\r\n" +
+            "  penetration; FHB keeps player-side penetration, friendly fire and its FX/sound layer.\r\n" +
+            "  With Triview Assault loaded, FHB switches to surface penetration and sound-only hit feedback.\r\n" +
+            "  Other dk2ml plugins are left alone. Full option reference: the project README or Workshop page.";
 
         // Where the editor reads when it is started on its own: the plugin's real settings file first, then the defaults
         // shipped next to the editor. Opening the editor must never show an empty screen.
