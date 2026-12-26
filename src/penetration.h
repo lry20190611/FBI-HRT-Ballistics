@@ -1381,16 +1381,17 @@ inline bool IsWallEntity(void* entity)
     if (!entity || !g::Wall_typeList.Resolved()) {
         return false;
     }
-    auto* root = static_cast<g::GameNode*>(*g::Wall_typeList);
-    if (!root) {
+    void* list = g::Wall_typeList.Address();
+    if (!list) {
         return false;
     }
-    g::GameNode* node = root->head;
-    for (int guard = 0; node && node != root && guard < 8192; ++guard) {
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* node = reinterpret_cast<g::GameNode*>(head->next);
+    for (int guard = 0; node && node != head && guard < 8192; ++guard) {
         if (node->owner == entity) {
             return true;
         }
-        node = node->next;
+        node = reinterpret_cast<g::GameNode*>(node->next);
     }
     return false;
 }
@@ -1433,7 +1434,8 @@ inline void BreakSurface(void* entity, const g::RaycastResult& hit)
 inline bool BreakWallOnly(void* wall, const g::Vec3& hitPosition, const g::Vec3& fromPosition,
                           const g::Vec3& fromDirection)
 {
-    if (!g_config || !g_config->breakAction || !wall || !g::WallTakeDamage.Resolved()) {
+    const bool directWall = g::WallTakeDamage.Resolved();
+    if (!g_config || !g_config->breakAction || !wall || (!directWall && !g::EntityTakeDamage.Resolved())) {
         return false;
     }
     unsigned char damage[104] = {};
@@ -1443,7 +1445,11 @@ inline bool BreakWallOnly(void* wall, const g::Vec3& hitPosition, const g::Vec3&
     dk2ml::At<g::Vec3>(damage, g::Damage_hitPos.Offset()) = hitPosition;
     dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset()) = fromPosition;
     dk2ml::At<g::Vec3>(damage, g::Damage_fromDir.Offset()) = fromDirection;
-    g::WallTakeDamage(wall, damage);
+    if (directWall) {
+        g::WallTakeDamage(wall, damage);
+    } else {
+        g::EntityTakeDamage(wall, damage);
+    }
     return true;
 }
 
@@ -1481,11 +1487,12 @@ inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
     // The triggering wall is always included. Adjacent wall entities are selected by their origin distance; the
     // native Wall_Server damage then decides and cuts the actual hole around the supplied hit point.
     if (g::Wall_typeList.Resolved() && g::Entity_origin.Resolved()) {
-        auto* root = static_cast<g::GameNode*>(*g::Wall_typeList);
-        g::GameNode* node = root ? root->head : nullptr;
-        for (int guard = 0; node && node != root && guard < 8192 && targetCount < 64; ++guard) {
+        void* list = g::Wall_typeList.Address();
+        g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+        g::GameNode* node = head ? reinterpret_cast<g::GameNode*>(head->next) : nullptr;
+        for (int guard = 0; node && node != head && guard < 8192 && targetCount < 64; ++guard) {
             void* wall = node->owner;
-            node = node->next;
+            node = reinterpret_cast<g::GameNode*>(node->next);
             if (!wall || wall == fired.entity) {
                 continue;
             }
@@ -1530,9 +1537,11 @@ inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
     const long burst = g_wallBreachBursts.fetch_add(1);
     if (g_api && burst < 16) {
         const char* name = g::TemplateName(fired.entity);
-        g_api->Log("wall breach burst: %s at (%.2f, %.2f, %.2f), radius %.2f m, %d wall(s), damage %d type %d force %d",
+        g_api->Log("wall breach burst: %s at (%.2f, %.2f, %.2f), radius %.2f m, %d wall(s), damage %d type %d force %d, isWall %d wallFn %d entityFn %d",
                    name ? name : "?", fired.center.x, fired.center.y, fired.center.z, blastRadius, applied,
-                   g_config->wallBreakDamage, g_config->wallBreakType, g_config->wallBreakForce);
+                   g_config->wallBreakDamage, g_config->wallBreakType, g_config->wallBreakForce,
+                   IsWallEntity(fired.entity) ? 1 : 0, g::WallTakeDamage.Resolved() ? 1 : 0,
+                   g::EntityTakeDamage.Resolved() ? 1 : 0);
     }
 }
 
