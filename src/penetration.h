@@ -1334,10 +1334,12 @@ enum { MAX_WALL_BREACH_REGIONS = 128 };
 struct WallBreachRegion {
     void* entity = nullptr;
     uint32_t entityId = 0;
-    int caliber = -1;
+    int caliber = -1; // most recent caliber that contributed to this region
     g::Vec3 center{};
     g::Vec3 normal{};
     int hits = 0;
+    // Normalised breach progress: each hit adds 1 / that caliber's wall_break, and mixed calibers sum together.
+    float progress = 0.0f;
     unsigned long long lastHitMs = 0;
 };
 inline WallBreachRegion g_wallBreach[MAX_WALL_BREACH_REGIONS];
@@ -1573,7 +1575,7 @@ inline bool RecordWallBreachHit(void* entity, const g::Vec3& point, g::Vec3 hitN
     float bestD2 = r2;
     for (int i = 0; i < g_wallBreachCount; ++i) {
         WallBreachRegion& candidate = g_wallBreach[i];
-        if (candidate.entity != entity || candidate.caliber != caliber) {
+        if (candidate.entity != entity) {
             continue;
         }
         const g::Vec3 d{point.x - candidate.center.x, point.y - candidate.center.y, point.z - candidate.center.z};
@@ -1605,6 +1607,7 @@ inline bool RecordWallBreachHit(void* entity, const g::Vec3& point, g::Vec3 hitN
         g_wallBreach[best].center = point;
         g_wallBreach[best].normal = hitNormal;
         g_wallBreach[best].hits = 1;
+        g_wallBreach[best].progress = 1.0f / static_cast<float>(threshold);
     } else {
         WallBreachRegion& rec = g_wallBreach[best];
         const float oldHits = static_cast<float>(rec.hits);
@@ -1612,15 +1615,18 @@ inline bool RecordWallBreachHit(void* entity, const g::Vec3& point, g::Vec3 hitN
         rec.center.y = (rec.center.y * oldHits + point.y) / (oldHits + 1.0f);
         rec.center.z = (rec.center.z * oldHits + point.z) / (oldHits + 1.0f);
         rec.hits++;
+        rec.progress += 1.0f / static_cast<float>(threshold);
+        rec.caliber = caliber;
     }
     g_wallBreach[best].lastHitMs = GetTickCount64();
-    if (g_wallBreach[best].hits < threshold) {
+    if (g_wallBreach[best].progress + 0.00001f < 1.0f) {
         return false;
     }
     const WallBreachRegion fired = g_wallBreach[best];
     if (g_breaks.fetch_add(1) < 12 && g_api) {
-        g_api->Log("wall breach: %s after %d hit(s) in a %.0f cm region (%s)", surfaceName ? surfaceName : "?", threshold,
-                   regionRadius * 100.0f, g_config->calibers[caliber].name.c_str());
+        g_api->Log("wall breach: %s weighted progress %.2f/1.00 after %d hit(s) in a %.0f cm region (last %s, threshold %d)",
+                   surfaceName ? surfaceName : "?", fired.progress, fired.hits, regionRadius * 100.0f,
+                   g_config->calibers[caliber].name.c_str(), threshold);
     }
     TriggerWallBreachBurst(fired);
     return true;
