@@ -4578,22 +4578,11 @@ inline void Apply(Trace& trace, int* count)
         // Walls: only full-power rifle rounds cut a breach, and only through a thin wall (fences are their own, thicker
         // material). A small explosive-type hit at the impact point leaves a hole instead of removing the segment.
         const int wallBreak = settings.WallBreakShots(shot->caliber);
-        if (material == cfg::MAT_WALL && g_config->breakWalls && wallBreak > 0) {
-            if (g_config->wallBreachArea) {
-                RecordWallBreachHit(surface, trace.out[index].position, trace.out[index].normal, shot->caliber,
-                                    wallBreak, name);
-            } else {
-                DamageTrack* wallTrack = TrackFor(surface);
-                wallTrack->shots += 1.0f;
-                if (wallTrack->shots >= static_cast<float>(wallBreak)) {
-                    wallTrack->shots = 0.0f;
-                    if (g_breaks.fetch_add(1) < 12) {
-                        g_api->Log("wall breach: %s after %d hit(s) (%s)", name ? name : "?", wallBreak,
-                                   settings.calibers[shot->caliber].name.c_str());
-                    }
-                    BreakSurface(surface, trace.out[index]);
-                }
-            }
+        // break_walls and wall_breach_area are both master gates: if either is off, FHB must not breach walls.
+        // The old immediate per-wall counter was removed because disabling wall breaching used to fall back to it.
+        if (material == cfg::MAT_WALL && g_config->breakWalls && g_config->wallBreachArea && wallBreak > 0) {
+            RecordWallBreachHit(surface, trace.out[index].position, trace.out[index].normal, shot->caliber,
+                                wallBreak, name);
         }
         if (chance <= 0) {
             // Keep the mod's single-burst entry effect in addition to the native center hit particles.

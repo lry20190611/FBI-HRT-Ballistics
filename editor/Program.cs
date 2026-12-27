@@ -795,14 +795,15 @@ namespace WallPenEditor
             "  Friendly fire lets teammates be hit; civilians/hostages/HVTs are separate settings in the\r\n" +
             "  in-game panel / penetration.ini.\r\n" +
             "  Default maximum obstacles: fallback limit for caliber groups without their own Limit.\r\n" +
-            "  Wall breaching: Enabled (break_walls) turns on wall destruction. Area-based hits groups hits\r\n" +
-            "  by wall and local region. Each hit adds 1/effective wall_break for its caliber; mixed calibers\r\n" +
-            "  add up until progress reaches 1.00 (a 2-shot hit = 0.50, then a 6-shot caliber needs 3 more).\r\n" +
+            "  Wall breaching requires both Enabled (break_walls) and Area-based hits below. If either is\r\n" +
+            "  off, FHB does not accumulate wall hits or breach walls at all; the old immediate per-wall\r\n" +
+            "  fallback has been removed. With both on, hits are grouped by wall and local region; each hit\r\n" +
+            "  adds 1/effective wall_break for its caliber and mixed calibers add up to 1.00 progress.\r\n" +
             "  Wall breach hits is the Realistic base table. In-game Wall breach shot table selects Realistic\r\n" +
             "  (default) or Destruction (about half, rounded up: 4->2, 12->6, 24->12, 60->30, 100->50, 120->60).\r\n" +
-            "  AP and non-AP rounds of the same caliber class use the same count.\r\n" +
-            "  Off restores the old immediate per-wall counter. Region tolerance (cm) merges\r\n" +
-            "  nearby hits on the wall plane; blast radius (cm) also selects neighboring wall segments.\r\n" +
+            "  AP and non-AP rounds of the same caliber class use the same count. The in-game Enable wall\r\n" +
+            "  breaching switch controls the same master gate as Area-based hits. Region tolerance (cm)\r\n" +
+            "  merges nearby hits on the wall plane; blast radius (cm) also selects neighboring wall segments.\r\n" +
             "  Native hole radius (cm) maps to Damage.radius and controls how large a hole Wall_Server cuts\r\n" +
             "  (default25 = 0.25 m; 0 gives no hole). Explosive amount/type/force stay in\r\n" +
             "  wall_break_damage / wall_break_type / wall_break_force; radius is wall_break_radius_cm.\r\n" +
@@ -1740,7 +1741,7 @@ namespace WallPenEditor
             _friendlyFire.Text = "Friendly fire hits teammates";
             _effects.Text = "Penetration spark and dust effects";
             _breakWalls.Text = "Wall breaching enabled";
-            _wallBreachArea.Text = "Accumulate hits by wall region";
+            _wallBreachArea.Text = "Enable wall breaching (area mode)";
             _wallBreachRegionCm.Minimum = 5;
             _wallBreachRegionCm.Maximum = 500;
             _wallBreachRadiusCm.Minimum = 5;

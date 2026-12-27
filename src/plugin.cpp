@@ -583,8 +583,8 @@ void AddOptions()
     DK2ML_Option wallBreachArea{};
     wallBreachArea.structSize = sizeof(DK2ML_Option);
     wallBreachArea.type = DK2ML_OPTION_BOOL;
-    wallBreachArea.label = "Area-based wall breaching";
-    wallBreachArea.tooltip = "Accumulate wall hits by local region; breach once after the caliber threshold. Off keeps immediate per-wall counting";
+    wallBreachArea.label = "Enable wall breaching";
+    wallBreachArea.tooltip = "Accumulate hits in a local wall region and breach when progress is full. Off disables FHB wall breaching completely";
     wallBreachArea.value = &g_uiWallBreachArea;
     wallBreachArea.onChange = SaveOptions;
     AddOption(wallBreachArea);
@@ -1486,8 +1486,9 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
              g_settings.AttenuationAt(cfg::MAT_WOOD, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_METAL, 0) * 100.0f,
              g_settings.AttenuationAt(cfg::MAT_FENCE, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_HUMAN, 0) * 100.0f,
              g_settings.effects ? 1 : 0);
-    api->Log("wall breach shot table: %s, area mode %d, hole radius %.2f m",
-             g_settings.wallBreakMode == 1 ? "destruction" : "realistic", g_settings.wallBreachArea ? 1 : 0,
+    api->Log("wall breaching: %s, shot table: %s, hole radius %.2f m",
+             g_settings.breakWalls && g_settings.wallBreachArea ? "enabled" : "disabled",
+             g_settings.wallBreakMode == 1 ? "destruction" : "realistic",
              static_cast<float>(g_settings.wallBreakRadiusCm) * 0.01f);
     return 0;
 }

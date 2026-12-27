@@ -178,8 +178,8 @@ struct Settings {
     // 0 sends the breach damage through the generic entity damage entry (the path a bullet uses), 1 through
     // Wall_Server::TakeDamage directly.
     int wallBreakPath = 0;
-    // Area-based wall breaching: record hits in a small region on the same wall and fire one wall-only
-    // explosive breach when the per-caliber threshold is reached. false keeps the old immediate per-wall count.
+    // Wall breaching master switch (wall_breach_area): true uses area-based progress accumulation.
+    // false disables FHB wall breaching completely; the legacy immediate per-wall path was removed.
     bool wallBreachArea = true;
     int wallBreachRegionCm = 40;
     int wallBreachRadiusCm = 80;
