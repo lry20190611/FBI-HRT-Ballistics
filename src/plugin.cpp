@@ -125,7 +125,14 @@ void SaveOptions(const DK2ML_Option*, void*)
     g_settings.debug = g_uiDebug;
     g_settings.ricochet = g_uiRicochet;
     g_settings.ricochetTracer = g_uiRicochetTracer;
-    g_settings.wallBreachArea = g_uiWallBreachArea;
+    {
+        const bool wasWallBreachEnabled = g_settings.breakWalls && g_settings.wallBreachArea;
+        g_settings.breakWalls = g_uiWallBreachArea;
+        g_settings.wallBreachArea = g_uiWallBreachArea;
+        if (wasWallBreachEnabled && !g_uiWallBreachArea) {
+            pen::ResetWallBreachTracking();
+        }
+    }
     {
         const int previousWallBreakMode = g_settings.wallBreakMode;
         g_settings.wallBreakMode = g_uiWallBreachMode == 1 ? 1 : 0;
@@ -222,6 +229,8 @@ void SaveOptions(const DK2ML_Option*, void*)
     WritePrivateProfileStringW(L"general", L"debug", g_uiDebug ? L"1" : L"0", g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"ricochet", g_uiRicochet ? L"1" : L"0", g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"ricochet_tracer", g_uiRicochetTracer ? L"1" : L"0",
+                               g_configFile.c_str());
+    WritePrivateProfileStringW(L"general", L"break_walls", g_uiWallBreachArea ? L"1" : L"0",
                                g_configFile.c_str());
     WritePrivateProfileStringW(L"general", L"wall_breach_area", g_uiWallBreachArea ? L"1" : L"0",
                                g_configFile.c_str());
@@ -1244,7 +1253,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     g_uiDebug = g_settings.debug;
     g_uiRicochet = g_settings.ricochet;
     g_uiRicochetTracer = g_settings.ricochetTracer;
-    g_uiWallBreachArea = g_settings.wallBreachArea;
+    g_uiWallBreachArea = g_settings.breakWalls && g_settings.wallBreachArea;
     g_uiWallBreachMode = g_settings.wallBreakMode == 1 ? 1 : 0;
     g_uiFriendlyFire = g_settings.friendlyFire;
     g_uiFriendlyCivilians = g_settings.friendlyFireCivilians;

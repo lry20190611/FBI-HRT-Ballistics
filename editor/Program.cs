@@ -802,7 +802,7 @@ namespace WallPenEditor
             "  Wall breach hits is the Realistic base table. In-game Wall breach shot table selects Realistic\r\n" +
             "  (default) or Destruction (about half, rounded up: 4->2, 12->6, 24->12, 60->30, 100->50, 120->60).\r\n" +
             "  AP and non-AP rounds of the same caliber class use the same count. The in-game Enable wall\r\n" +
-            "  breaching switch controls the same master gate as Area-based hits. Region tolerance (cm)\r\n" +
+            "  breaching switch sets break_walls and wall_breach_area together. Region tolerance (cm)\r\n" +
             "  merges nearby hits on the wall plane; blast radius (cm) also selects neighboring wall segments.\r\n" +
             "  Native hole radius (cm) maps to Damage.radius and controls how large a hole Wall_Server cuts\r\n" +
             "  (default25 = 0.25 m; 0 gives no hole). Explosive amount/type/force stay in\r\n" +
