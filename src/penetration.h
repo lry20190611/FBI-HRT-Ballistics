@@ -5836,7 +5836,7 @@ inline PendingArmor g_pendingArmor;
 inline void RememberArmorContext(void* target, void* damage, Shot* shot, float rawDamage, float retainedDamage)
 {
     g_pendingArmor = PendingArmor{};
-    if (!g_config || !target || !damage ||
+    if (!g_config || !target || !damage || !(rawDamage > 0.0f) ||
         g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get())) {
         return;
     }
@@ -6493,6 +6493,11 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
     if (!target || !damage) {
         return DK2ML_CALL_ORIGINAL;
     }
+    // First Aid Kit and other healing effects use DAMAGE_BULLET with negative damage. Never apply
+    // bullet AP/armor records or visual suppression to them; let the native heal path run unchanged.
+    if (g::Damage_damage.Resolved() && !(g::Damage_damage(damage) > 0.0f)) {
+        return DK2ML_CALL_ORIGINAL;
+    }
     if (g_config && g_config->armorEnabled && g::Damage_type.Resolved() &&
         g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get())) {
         ApplyRecordedEffectiveAp(target, damage);
@@ -6579,6 +6584,9 @@ inline int ClientHitSoundPre(DK2ML_Regs* regs, void*)
         g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get())) {
         return DK2ML_CALL_ORIGINAL;
     }
+    if (g::Damage_damage.Resolved() && !(g::Damage_damage(damage) > 0.0f)) {
+        return DK2ML_CALL_ORIGINAL;
+    }
     ArmorClientResult* result = FindArmorClientResult(target);
     TriggerClientHitSound(target, damage, result);
     if (result && !result->shield && !result->penetrated && !result->limb && !result->vip &&
@@ -6608,6 +6616,12 @@ inline int DamagePre(DK2ML_Regs* regs, void*)
     void* target = dk2ml::Arg<void*>(regs, 0);
     void* damage = dk2ml::Arg<void*>(regs, 1);
     if (!target || !damage) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    // Negative DAMAGE_BULLET is a healing effect (for example First Aid Kit). Bypass all FHB bullet
+    // scaling and armor context so its -damage is not turned into an armor block or blunt hit.
+    if (g::Damage_damage.Resolved() && !(g::Damage_damage(damage) > 0.0f)) {
+        g_pendingArmor = PendingArmor{};
         return DK2ML_CALL_ORIGINAL;
     }
     if (g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
