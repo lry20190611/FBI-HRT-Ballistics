@@ -76,6 +76,8 @@ NEW_GROUPS = {
     "12.7x55": ("antimateriel", (20, 5, 0, 0), (90, 60, 25, 10), (65, 25, 25, 25), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (85, 60, 40), 3, 12, 0),
     "12GAFlechette": ("shotgun", (0, 0, 0, 0), (35, 8, 0, 0), (60, 25, 25, 25), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (30, 12, 0), 3, 60, 0),
     "generic pistol": ("pistol", (0, 0, 0, 0), (40, 5, 0, 0), (60, 25, 25, 25), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (50, 30, 15), 2, 40, 0),
+    "large pistol JHP": ("pistol", (0, 0, 0, 0), (100, 80, 50, 20), (60, 25, 25, 25), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (5, 0, 0), 2, 6, 0),
+    "large pistol AP": ("pistol", (40, 10, 0, 0), (95, 65, 35, 12), (80, 25, 25, 25), (0, 0, 0, 0), (10, 0, 0, 0), (0, 0, 0, 0), (45, 18, 5), 3, 16, 0),
     "generic pdw": ("pdw", (5, 0, 0, 0), (70, 25, 5, 0), (65, 25, 25, 25), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (60, 40, 20), 3, 28, 0),
     "generic rifle": ("rifle", (10, 0, 0, 0), (85, 45, 15, 5), (60, 25, 25, 25), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (80, 55, 35), 4, 16, 0),
     "generic intermediate": ("intermediate", (10, 0, 0, 0), (85, 45, 15, 5), (60, 25, 25, 25), (2, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (80, 55, 35), 4, 16, 0),
@@ -414,6 +416,12 @@ def variant(name, base, ap):
     family = family_of(base)
     upper = name.upper()
     if family in (None, "shotgun", "launcher", "energy"):
+        return base
+    if base in (".357", ".44MAG", ".50AE"):
+        if HP_RE.search(upper):
+            return "large pistol JHP"
+        if AP_RE.search(upper) and ap >= 50:
+            return "large pistol AP"
         return base
     if HP_RE.search(upper):
         return FAMILY_JHP.get(family, base)

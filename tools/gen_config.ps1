@@ -61,7 +61,7 @@ foreach ($af in $ammoFiles) {
 $familyOf = @{
     '.22LR' = 'pistol'; '9x18' = 'pistol'; '9x19' = 'pistol'; '7.62x25' = 'pistol';
     '.380ACP' = 'pistol'; '.40SW' = 'pistol'; '.45ACP' = 'pistol'; '10AUTO' = 'pistol';
-    '.357' = 'pistol'; '.44MAG' = 'pistol'; '.50AE' = 'pistol';
+    '.357' = 'large pistol'; '.44MAG' = 'large pistol'; '.50AE' = 'large pistol';
     '4.6x30' = 'pdw'; '5.7x28' = 'pdw';
     '5.45x39' = 'rifle'; '5.56x45' = 'rifle'; '6mmARC' = 'rifle';
     '7.62x39' = 'intermediate'; '9x39' = 'intermediate'; '.300BLK' = 'intermediate';
@@ -174,6 +174,8 @@ $calibers = @(
     @{ Name = '40mm';      Wall = @(0, 0, 0, 0);        Wood = @(0, 0, 0, 0);         Limit = 2; Human = '0' },
     @{ Name = 'pistol AP';        Wall = @(30, 5, 0, 0);        Wood = @(90, 50, 20, 5);      Limit = 3; Human = '35,12,0' },
     @{ Name = 'pistol JHP';       Wall = @(0, 0, 0, 0);         Wood = @(95, 70, 40, 15);     Limit = 2; Human = '5,0,0' },
+    @{ Name = 'large pistol AP';  Wall = @(40, 10, 0, 0);       Wood = @(95, 65, 35, 12);     Limit = 3; Human = '45,18,5' },
+    @{ Name = 'large pistol JHP'; Wall = @(0, 0, 0, 0);         Wood = @(100, 80, 50, 20);    Limit = 2; Human = '5,0,0' },
     @{ Name = 'pdw AP';           Wall = @(45, 10, 0, 0);       Wood = @(95, 60, 30, 10);     Limit = 3; Human = '45,20,5' },
     @{ Name = 'pdw JHP';          Wall = @(0, 0, 0, 0);         Wood = @(95, 70, 40, 15);     Limit = 2; Human = '5,0,0' },
     @{ Name = 'rifle AP';         Wall = @(55, 20, 5, 0);       Wood = @(100, 80, 50, 20);    Limit = 4; Human = '55,25,8' },
@@ -418,7 +420,8 @@ $breakShots = @{ 'unknown' = 0; '.22LR' = 60; '9x18' = 48; '9x19' = 44; '7.62x25
     '12GABuck' = 40; '12GABird' = 96; '12GAslug' = 3; '12GAFlechette' = 60; '40mm' = 0;
     '.338 AP' = 6; '.338LM' = 8; '.338NM' = 8;
     'pistol AP' = 20; 'pdw AP' = 16; 'rifle AP' = 12; 'intermediate AP' = 12; 'fullpower AP' = 8; 'antimateriel AP' = 4;
-    'pistol JHP' = 6; 'pdw JHP' = 6; 'rifle JHP' = 6; 'intermediate JHP' = 6; 'fullpower JHP' = 6; 'antimateriel JHP' = 6 }
+    'pistol JHP' = 6; 'pdw JHP' = 6; 'rifle JHP' = 6; 'intermediate JHP' = 6; 'fullpower JHP' = 6; 'antimateriel JHP' = 6;
+    'large pistol JHP' = 6; 'large pistol AP' = 16 }
 
 foreach ($c in $calibers) {
     Add "[caliber.$($c.Name)]"
