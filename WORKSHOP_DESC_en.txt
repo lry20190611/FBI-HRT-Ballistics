@@ -30,9 +30,16 @@ Chain-link and thin metal fences use metal; garden fences use wall; green hedges
 [*]Bullet damage multiplier: X1, X1.5, X1.75, X2, X2.5 or X3; default X1.75. It applies to all bullet damage.
 [*]Ricochet is a real reflected shot: 50% damage, 50% armor penetration, 1% critical chance, and a small random ±2° 2D scatter. Direct ricochet hits use the normal armor/damage path and can hit friendlies.
 [*]Ricochet chance uses the angle from the surface normal: 0% at ≤45°, rising linearly to 100% at ≥85° (the metal reference curve). Per-material percentage-point modifiers: metal/thickmetal/armorsteel 0, wall −5, fence −20, wood −40, plastic −25, soil −60; the result is clamped to 0–100%. Every impact rolls separately, and glass never ricochets.
-[*]Wall breaching is off by default. Wooden doors can be broken after enough hits, except while the native breacher-shotgun action is active.
+[*]Wooden doors can be broken after enough hits, except while the native breacher-shotgun action is active. Wall breaching is described below.
 [*]AP/JHP and shotgun loads use separate caliber groups; unknown ammo falls back to its template caliber. Limb hits use a configurable damage percentage; unarmored targets use a configurable coverage roll.
 [/list]
+
+[h2]Wall breaching[/h2]
+Wall breaching is now an area-based, per-caliber system. Hits on the same wall region are accumulated, and calibers can be mixed: every hit contributes its share of that caliber's wall-break requirement to one shared progress pool. When the pool fills, the wall is breached once.
+
+Wall breaching is off by default (`break_walls=0`). Enable it in the editor under Damage & general > Wall breaching. The in-game Wall breach shot table option switches between Realistic (default) and Destruction, which needs roughly half as many hits. The breach is applied only to wall entities through the native wall-damage path; it does not use an area explosion and therefore does not damage, knock back, suppress, or stun soldiers.
+
+The region tolerance, adjacent-wall search radius, and native hole radius are configurable in the editor.
 
 [h2]Sound and near misses[/h2]
 FHB includes material impact, armor, ricochet and near-miss sounds, with distant variants for most materials. Unclassified blocking props play the soil sound. Every near miss plays a whiz; at a high enough audibleSoundRadius the ammunition also queues a caliber-specific crack just before the whiz. Volumes, delays and hearing range are adjustable in the in-game panel.
@@ -57,7 +64,6 @@ Requires the Door Kickers 2 Modloader (dk2ml.dll, dbghelp.dll and the matching s
 
 [h2]Known issues[/h2]
 [list]
-[*]Wall breaching is off by default (`break_walls=0`). When enabled, the game's Wall_Server breaching path removes the whole wall segment rather than cutting only a local hole.
 [*]The optional glass material is reserved: no entities are mapped to it by default, it has no impact particles, and it never ricochets. The reserved names heavybullet_gen, hel_ric and water are also not wired.
 [*]Replay playback may omit FHB-added impact effects and ricochet tracers because replays store game orders rather than plugin state; native hit particles remain available.
 [/list]
