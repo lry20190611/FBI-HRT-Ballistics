@@ -18,7 +18,10 @@ foreach ($line in Get-Content $refIni -Encoding UTF8) {
     if ($eq -lt 0) { continue }
     $name = $t.Substring(0, $eq).Trim()
     $caliber = $t.Substring($eq + 1).Trim()
-    if ($name -and $caliber) { $ammoMap[$name] = $caliber }
+if ($name -and $caliber) { $ammoMap[$name] = $caliber }
+}
+foreach ($name in @($ammoMap.Keys)) {
+    if ($name -match '(?i)44\s*MAG') { $ammoMap[$name] = '.44MAG' }
 }
 
 function Get-AmmoNames {
@@ -58,7 +61,7 @@ foreach ($af in $ammoFiles) {
 $familyOf = @{
     '.22LR' = 'pistol'; '9x18' = 'pistol'; '9x19' = 'pistol'; '7.62x25' = 'pistol';
     '.380ACP' = 'pistol'; '.40SW' = 'pistol'; '.45ACP' = 'pistol'; '10AUTO' = 'pistol';
-    '.357' = 'pistol'; '.50AE' = 'pistol';
+    '.357' = 'pistol'; '.44MAG' = 'pistol'; '.50AE' = 'pistol';
     '4.6x30' = 'pdw'; '5.7x28' = 'pdw';
     '5.45x39' = 'rifle'; '5.56x45' = 'rifle'; '6mmARC' = 'rifle';
     '7.62x39' = 'intermediate'; '9x39' = 'intermediate'; '.300BLK' = 'intermediate';
@@ -143,6 +146,7 @@ $calibers = @(
     @{ Name = '.45ACP';    Wall = @(0, 0, 0, 0);        Wood = @(35, 5, 0, 0);        Limit = 2; Human = '12,3,0' },
     @{ Name = '10AUTO';    Wall = @(0, 0, 0, 0);        Wood = @(55, 15, 0, 0);       Limit = 2; Human = '22,6,0' },
     @{ Name = '.357';      Wall = @(0, 0, 0, 0);        Wood = @(50, 10, 0, 0);       Limit = 2; Human = '22,8,0' },
+    @{ Name = '.44MAG';    Wall = @(0, 0, 0, 0);        Wood = @(53, 12, 0, 0);       Limit = 2; Human = '25,9,0' },
     @{ Name = '.50AE';     Wall = @(0, 0, 0, 0);        Wood = @(55, 15, 0, 0);       Limit = 2; Human = '28,10,0' },
     @{ Name = '4.6x30';    Wall = @(5, 0, 0, 0);        Wood = @(70, 25, 5, 0);       Limit = 3; Human = '25,8,0' },
     @{ Name = '5.7x28';    Wall = @(5, 0, 0, 0);        Wood = @(70, 25, 5, 0);       Limit = 3; Human = '30,12,0' },
@@ -191,6 +195,7 @@ $fallback = @(
     @('12GAFrangibleSlug', '12GAslug'), @('FosterTypeSlug', '12GAslug'), @('BrennekeSlug', '12GAslug'),
     @('Flechette', '12GAFlechette'),
     @('300WM', '7.62x51'), @('300BLK', '.300BLK'), @('303BRIT', '.303BRIT'), @('12GA', '12GA'),
+    @('44Mag', '.44MAG'),
     @('10AUTO', '10AUTO'), @('5.7x28', '5.7x28'), @('545x39', '5.45x39'), @('556', '5.56x45'),
     @('68X51', '6.8x51'), @('762x39', '7.62x39'), @('762x51', '7.62x51'), @('762x54', '7.62x54R'),
     @('762x63', '7.62x63'), @('762R', '7.62x54R'), @('46FMJ', '4.6x30'), @('46x30', '4.6x30'),
@@ -407,7 +412,7 @@ foreach ($pair in $fallback) { Add "$($pair[0])=$($pair[1])" }
 Add ''
 # Shots of a caliber that break a registered wall or door. Heavier rounds need fewer.
 $breakShots = @{ 'unknown' = 0; '.22LR' = 60; '9x18' = 48; '9x19' = 44; '7.62x25' = 40; '.380ACP' = 48;
-    '.40SW' = 36; '.45ACP' = 36; '10AUTO' = 32; '.357' = 32; '.50AE' = 28; '4.6x30' = 28; '5.7x28' = 24;
+    '.40SW' = 36; '.45ACP' = 36; '10AUTO' = 32; '.357' = 32; '.44MAG' = 30; '.50AE' = 28; '4.6x30' = 28; '5.7x28' = 24;
     '5.45x39' = 16; '5.56x45' = 16; '6mmARC' = 14; '.300BLK' = 18; '6.8x51' = 12; '7.62x39' = 16; '7.62x51' = 12;
     '7.62x54R' = 12; '.303BRIT' = 12; '9x39' = 16; '.338' = 8; '7.62x63' = 8; '.50BMG' = 4; '12GA' = 80;
     '12GABuck' = 40; '12GABird' = 96; '12GAslug' = 3; '12GAFlechette' = 60; '40mm' = 0;
