@@ -2768,18 +2768,19 @@ inline float ArmorProbability(float diff, int preset)
     if (preset == 0) { // vanilla: deterministic armour level comparison
         return diff >= 0.0f ? 1.0f : 0.0f;
     }
-    // Continuous curve shared by realistic/custom (P0 15%) and hardcore (P0 20%):
-    // 0% at diff <= -5; 0-P0 below 0; P0-90% to +5; 90-100% to +10; 100% at +10 and above.
+    // Continuous curve: realistic/custom use P0 15% and 85% at +5; hardcore uses P0 20% and 90% at +5.
+    // 0% at diff <= -5; 0-P0 below 0; P0 to the +5 value by +5; that value to 100% by +10.
     // Keep every point distinct instead of snapping distance-decayed AP to a 5-point tier.
     const float p0 = preset == 2 ? 0.20f : 0.15f;
+    const float p5 = (preset == 1 || preset == 3) ? 0.85f : 0.90f;
     if (diff <= -5.0f) {
         p = 0.0f;
     } else if (diff < 0.0f) {
         p = p0 * (diff + 5.0f) / 5.0f;
     } else if (diff < 5.0f) {
-        p = p0 + (0.90f - p0) * diff / 5.0f;
+        p = p0 + (p5 - p0) * diff / 5.0f;
     } else if (diff < 10.0f) {
-        p = 0.90f + (diff - 5.0f) * 0.02f;
+        p = p5 + (1.0f - p5) * (diff - 5.0f) / 5.0f;
     } else {
         p = 1.0f;
     }
