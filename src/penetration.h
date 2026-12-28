@@ -2762,18 +2762,27 @@ inline ArmorArc SelectHelmetArc(void* human)
     return best;
 }
 
-inline float ArmorProbability(float diff, int preset)
+inline float ArmorProbability(float diff, const cfg::Settings& settings)
 {
+    const int preset = settings.armorPreset;
     float p = 0.0f;
     if (preset == 0) { // vanilla: deterministic armour level comparison
         return diff >= 0.0f ? 1.0f : 0.0f;
     }
-    // Continuous curve shared by realistic/custom/hardcore: P0 15%, 85% at +5 and 100% at +10.
+    // Continuous curve shared by realistic/hardcore: P0 15%, 85% at +5 and 100% at +10.
+    // Custom uses its own P0 and P5 values, while +10 remains fixed at 100%.
     // 0% at diff <= -5; 0-P0 below 0; P0 to 85% by +5; 85-100% by +10. Hardcore is differentiated
     // by armor damage reduction, not by penetration chance.
     // Keep every point distinct instead of snapping distance-decayed AP to a 5-point tier.
-    const float p0 = 0.15f;
-    const float p5 = 0.85f;
+    float p0 = 0.15f;
+    float p5 = 0.85f;
+    if (preset == 3) {
+        p0 = std::max(0.0f, std::min(1.0f, settings.armorCustomP0Percent / 100.0f));
+        p5 = std::max(0.0f, std::min(1.0f, settings.armorCustomP5Percent / 100.0f));
+        if (p5 < p0) {
+            p5 = p0;
+        }
+    }
     if (diff <= -5.0f) {
         p = 0.0f;
     } else if (diff < 0.0f) {
@@ -2793,12 +2802,15 @@ inline float ArmorReduction(float thr, float pen, const cfg::Settings& settings)
     if (!settings.armorDamagePenalty) {
         return 0.0f;
     }
-    const float cap = settings.armorPreset == 3 ? settings.armorReductionMax :
-                      (settings.armorPreset == 2 ? 0.60f : 0.40f);
+    const int preset = settings.armorPreset;
+    const float cap = preset == 3 ? settings.armorReductionMax :
+                      (preset == 2 ? 0.60f : 0.40f);
     // The vanilla preset keeps the original 15-point falloff. The realistic/custom/hardcore
     // curves now stop reducing a penetrating hit at +5 AP instead of +15.
-    const float fullAdvantage = settings.armorPreset == 0 ? 15.0f : 5.0f;
-    const float reductionAtParity = settings.armorPreset == 2 ? 0.60f : 0.40f;
+    const float fullAdvantage = preset == 0 ? 15.0f :
+                                (preset == 3 ? std::max(1.0f, settings.armorCustomFullAdvantage) : 5.0f);
+    const float reductionAtParity = preset == 3 ? settings.armorReductionMax :
+                                    (preset == 2 ? 0.60f : 0.40f);
     float reduction = (thr - pen + fullAdvantage) / fullAdvantage * reductionAtParity;
     if (reduction < 0.0f) {
         reduction = 0.0f;
@@ -2834,7 +2846,7 @@ inline ArmorOutcome EvaluateArmor(float thr, float pen, float baseDamage, float 
 {
     ArmorOutcome out;
     out.diff = pen - thr;
-    out.probability = settings.armorPenetrationEnabled ? ArmorProbability(out.diff, settings.armorPreset) : 0.0f;
+    out.probability = settings.armorPenetrationEnabled ? ArmorProbability(out.diff, settings) : 0.0f;
     if (settings.armorTestMode == 1) {
         out.probability = 1.0f;
     } else if (settings.armorTestMode == 2) {

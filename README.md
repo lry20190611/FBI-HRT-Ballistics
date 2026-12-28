@@ -8,7 +8,7 @@ A native [dk2ml](https://github.com/gabrweu/doorkickers-modloader) plugin for **
 
 - **Materials:** `wall`, `wood`, `metal`, `fence`, `thickmetal`, `armorsteel`, `human`, `plastic`, `soil`, `glass`, plus `block` and `pass`.
 - **Calibers:** per-caliber penetration chances, obstacle limits, damage retention, AP retention, armor gates, and breakage counts. AP/JHP loads get separate families; shotgun loads are split by pellet count.
-- **Armor:** torso/helmet protection arcs, ammunition AP curves, armor-damage reduction, blunt damage, limb fallback, and shield-carrier cover.
+- **Armor:** torso/helmet protection arcs, ammunition AP curves, armor-damage reduction, blunt damage, limb fallback, and shield-carrier cover. The Custom preset exposes same-tier and +5 penetration chances, parity damage reduction, and the full-damage AP advantage in the in-game panel.
 - **Friendly fire:** teammates, civilians/hostages, and HVTs are controlled by separate settings. Other mods' `GOODGUY` units are supported without requiring the same group ID.
 - **AI reactions:** enemies can duck, return fire after a penetrated shot, and fire through closed doors when they hear a trooper.
 - **Impact audio:** material hits, human hits, armor blocks, ricochet and near-miss whiz sounds. See [Sound](#sound).

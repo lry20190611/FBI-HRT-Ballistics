@@ -259,6 +259,11 @@ struct Settings {
     float armorBluntScale = 1.0f;
     float helmetBluntScale = 1.0f;
     float armorReductionMax = 0.40f;
+    // Custom preset only: parity and +5 penetration chances are percentages; full-advantage is
+    // the AP difference at which Custom armor damage reduction reaches zero.
+    float armorCustomP0Percent = 15.0f;
+    float armorCustomP5Percent = 85.0f;
+    float armorCustomFullAdvantage = 5.0f;
     bool armorLimbDamageEnabled = true;
     float armorLimbDamagePercent = 60.0f;
     float armorUnarmoredCoveragePercent = 40.0f;
@@ -1144,6 +1149,18 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->armorBluntHeavyDamageThreshold = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->armorBluntHeavyDamageThreshold < 0.0f) out->armorBluntHeavyDamageThreshold = 0.0f;
                 if (out->armorBluntHeavyDamageThreshold > 1000.0f) out->armorBluntHeavyDamageThreshold = 1000.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "custom_p0_percent")) {
+                out->armorCustomP0Percent = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->armorCustomP0Percent < 0.0f) out->armorCustomP0Percent = 0.0f;
+                if (out->armorCustomP0Percent > 100.0f) out->armorCustomP0Percent = 100.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "custom_p5_percent")) {
+                out->armorCustomP5Percent = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->armorCustomP5Percent < 0.0f) out->armorCustomP5Percent = 0.0f;
+                if (out->armorCustomP5Percent > 100.0f) out->armorCustomP5Percent = 100.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "custom_full_damage_advantage")) {
+                out->armorCustomFullAdvantage = static_cast<float>(strtod(value.c_str(), nullptr));
+                if (out->armorCustomFullAdvantage < 1.0f) out->armorCustomFullAdvantage = 1.0f;
+                if (out->armorCustomFullAdvantage > 15.0f) out->armorCustomFullAdvantage = 15.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_reference_max")) {
                 if (Settings::EqualsIgnoreCase(value.c_str(), "auto")) {
                     out->armorReferenceAuto = true;
@@ -1524,6 +1541,9 @@ inline void CopyArmorSettings(const Settings& src, Settings* dst)
     dst->armorBluntScale = src.armorBluntScale;
     dst->helmetBluntScale = src.helmetBluntScale;
     dst->armorReductionMax = src.armorReductionMax;
+    dst->armorCustomP0Percent = src.armorCustomP0Percent;
+    dst->armorCustomP5Percent = src.armorCustomP5Percent;
+    dst->armorCustomFullAdvantage = src.armorCustomFullAdvantage;
     dst->armorLimbDamageEnabled = src.armorLimbDamageEnabled;
     dst->armorLimbDamagePercent = src.armorLimbDamagePercent;
     dst->armorUnarmoredCoveragePercent = src.armorUnarmoredCoveragePercent;

@@ -76,6 +76,10 @@ int g_uiAiSupport = 30;
 int g_uiAiSupportRadius = 8;
 int g_uiArmorRefMode = 0;   // 0 = auto, 1 = manual
 int g_uiHelmetRefMode = 0;  // 0 = auto, 1 = manual
+float g_uiArmorCustomP0 = 15.0f;
+float g_uiArmorCustomP5 = 85.0f;
+float g_uiArmorReductionMaxPercent = 40.0f;
+float g_uiArmorCustomFullAdvantage = 5.0f;
 constexpr float kBulletDamageValues[6] = {1.0f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f};
 int g_uiBulletDamageChoice = 2;
 
@@ -118,6 +122,14 @@ void SyncSoundUiFromSettings()
     g_uiNearMissRadius = s.nearMissRadius;
     g_uiNearMissVolume = s.nearMissVolume;
     g_uiNearMissDelayMs = s.nearMissDelayMs;
+}
+
+void SyncArmorUiFromSettings()
+{
+    g_uiArmorCustomP0 = g_settings.armorCustomP0Percent;
+    g_uiArmorCustomP5 = g_settings.armorCustomP5Percent;
+    g_uiArmorReductionMaxPercent = g_settings.armorReductionMax * 100.0f;
+    g_uiArmorCustomFullAdvantage = g_settings.armorCustomFullAdvantage;
 }
 
 void SaveOptions(const DK2ML_Option*, void*)
@@ -439,6 +451,9 @@ void WriteArmorSettingsIfMissing()
     writeBool(L"armor", L"limb_damage_enabled", g_settings.armorLimbDamageEnabled);
     writeFloat(L"armor", L"limb_damage_percent", g_settings.armorLimbDamagePercent);
     writeFloat(L"armor", L"unarmored_coverage_percent", g_settings.armorUnarmoredCoveragePercent);
+    writeFloat(L"armor", L"custom_p0_percent", g_settings.armorCustomP0Percent);
+    writeFloat(L"armor", L"custom_p5_percent", g_settings.armorCustomP5Percent);
+    writeFloat(L"armor", L"custom_full_damage_advantage", g_settings.armorCustomFullAdvantage);
     WritePrivateProfileStringW(L"armor", L"limb_damage_multiplier", nullptr, g_configFile.c_str());
     WritePrivateProfileStringW(L"ui", L"armor_reference_mode",
                                g_settings.armorReferenceAuto ? L"auto" : L"manual", g_configFile.c_str());
@@ -453,6 +468,17 @@ void SaveArmorOptions(const DK2ML_Option*, void*)
 {
     g_settings.armorReferenceAuto = g_uiArmorRefMode == 0;
     g_settings.helmetReferenceAuto = g_uiHelmetRefMode == 0;
+    g_uiArmorCustomP0 = std::fmax(0.0f, std::fmin(100.0f, g_uiArmorCustomP0));
+    g_uiArmorCustomP5 = std::fmax(0.0f, std::fmin(100.0f, g_uiArmorCustomP5));
+    if (g_uiArmorCustomP5 < g_uiArmorCustomP0) {
+        g_uiArmorCustomP5 = g_uiArmorCustomP0;
+    }
+    g_uiArmorReductionMaxPercent = std::fmax(0.0f, std::fmin(100.0f, g_uiArmorReductionMaxPercent));
+    g_uiArmorCustomFullAdvantage = std::fmax(1.0f, std::fmin(15.0f, g_uiArmorCustomFullAdvantage));
+    g_settings.armorCustomP0Percent = g_uiArmorCustomP0;
+    g_settings.armorCustomP5Percent = g_uiArmorCustomP5;
+    g_settings.armorReductionMax = g_uiArmorReductionMaxPercent / 100.0f;
+    g_settings.armorCustomFullAdvantage = g_uiArmorCustomFullAdvantage;
     if (g_settings.armorBluntThroughput < 0.0f) g_settings.armorBluntThroughput = 0.0f;
     if (g_settings.armorBluntThroughput > 0.30f) g_settings.armorBluntThroughput = 0.30f;
     if (g_settings.armorBluntScale < 0.0f) g_settings.armorBluntScale = 0.0f;
@@ -477,6 +503,7 @@ void ResetArmorToDefaults(const DK2ML_Option*, void*)
     cfg::CopyArmorSettings(defaults, &g_settings);
     g_uiArmorRefMode = 0;
     g_uiHelmetRefMode = 0;
+    SyncArmorUiFromSettings();
     WriteArmorSettingsIfMissing();
 }
 
@@ -494,11 +521,15 @@ void ResetArmorSection(const DK2ML_Option*, void*)
     g_settings.helmetReferenceAuto = defaults.helmetReferenceAuto;
     g_settings.armorReferenceMax = defaults.armorReferenceMax;
     g_settings.helmetReferenceMax = defaults.helmetReferenceMax;
+    g_settings.armorCustomP0Percent = defaults.armorCustomP0Percent;
+    g_settings.armorCustomP5Percent = defaults.armorCustomP5Percent;
+    g_settings.armorCustomFullAdvantage = defaults.armorCustomFullAdvantage;
     g_settings.armorDebugLog = defaults.armorDebugLog;
     g_settings.armorLogVerbose = defaults.armorLogVerbose;
     g_settings.armorLogToFile = defaults.armorLogToFile;
     g_uiArmorRefMode = g_settings.armorReferenceAuto ? 0 : 1;
     g_uiHelmetRefMode = g_settings.helmetReferenceAuto ? 0 : 1;
+    SyncArmorUiFromSettings();
     WriteArmorSettingsIfMissing();
 }
 
@@ -531,6 +562,7 @@ void ReloadArmorSettingsIfChanged()
     cfg::CopyArmorSettings(parsed, &g_settings);
     cfg::CopySoundSettings(parsed, &g_settings);
     SyncSoundUiFromSettings();
+    SyncArmorUiFromSettings();
     if (!g_settings.armorEnabled) {
         pen::ResetArmorTransientState();
     }
@@ -952,6 +984,60 @@ void AddOptions()
     armorPreset.onChange = SaveArmorOptions;
     AddOption(armorPreset);
 
+    DK2ML_Option customArmorHeader{};
+    customArmorHeader.structSize = sizeof(DK2ML_Option);
+    customArmorHeader.type = DK2ML_OPTION_HEADER;
+    customArmorHeader.label = "Custom armor tuning (active with preset = custom)";
+    AddOption(customArmorHeader);
+
+    DK2ML_Option customP0{};
+    customP0.structSize = sizeof(DK2ML_Option);
+    customP0.type = DK2ML_OPTION_FLOAT;
+    customP0.label = "Custom same-tier penetration (%)";
+    customP0.tooltip = "Custom penetration chance when AP equals the armor threshold; below-armor falloff remains fixed";
+    customP0.value = &g_uiArmorCustomP0;
+    customP0.min = 0.0f;
+    customP0.max = 100.0f;
+    customP0.format = "%.0f%%";
+    customP0.onChange = SaveArmorOptions;
+    AddOption(customP0);
+
+    DK2ML_Option customP5{};
+    customP5.structSize = sizeof(DK2ML_Option);
+    customP5.type = DK2ML_OPTION_FLOAT;
+    customP5.label = "Custom +5 penetration (%)";
+    customP5.tooltip = "+5 AP penetration chance; values below same-tier are clamped up, +10 stays 100%";
+    customP5.value = &g_uiArmorCustomP5;
+    customP5.min = 0.0f;
+    customP5.max = 100.0f;
+    customP5.format = "%.0f%%";
+    customP5.onChange = SaveArmorOptions;
+    AddOption(customP5);
+
+    DK2ML_Option customReduction{};
+    customReduction.structSize = sizeof(DK2ML_Option);
+    customReduction.type = DK2ML_OPTION_FLOAT;
+    customReduction.label = "Custom armor damage reduction (%)";
+    customReduction.tooltip = "Damage reduction at parity for Custom; falls linearly to 0% at the full-damage AP advantage";
+    customReduction.value = &g_uiArmorReductionMaxPercent;
+    customReduction.min = 0.0f;
+    customReduction.max = 100.0f;
+    customReduction.format = "%.0f%%";
+    customReduction.onChange = SaveArmorOptions;
+    AddOption(customReduction);
+
+    DK2ML_Option customFullAdvantage{};
+    customFullAdvantage.structSize = sizeof(DK2ML_Option);
+    customFullAdvantage.type = DK2ML_OPTION_FLOAT;
+    customFullAdvantage.label = "Custom full-damage AP advantage";
+    customFullAdvantage.tooltip = "AP above armor at which Custom armor damage reduction reaches 0% (1-15, default 5)";
+    customFullAdvantage.value = &g_uiArmorCustomFullAdvantage;
+    customFullAdvantage.min = 1.0f;
+    customFullAdvantage.max = 15.0f;
+    customFullAdvantage.format = "%.1f";
+    customFullAdvantage.onChange = SaveArmorOptions;
+    AddOption(customFullAdvantage);
+
     DK2ML_Option armorUseAmmo{};
     armorUseAmmo.structSize = sizeof(DK2ML_Option);
     armorUseAmmo.type = DK2ML_OPTION_BOOL;
@@ -1299,6 +1385,7 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     g_uiAiSupportRadius = g_settings.aiSupportRadius;
     g_uiArmorRefMode = g_settings.armorReferenceAuto ? 0 : 1;
     g_uiHelmetRefMode = g_settings.helmetReferenceAuto ? 0 : 1;
+    SyncArmorUiFromSettings();
 
     if (g_settings.safeMode) {
         api->Log("SAFE MODE: no hooks, no options and no events are installed; nothing can change how the game runs");
