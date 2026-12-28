@@ -824,6 +824,7 @@ namespace WallPenEditor
             "    fractions (50%/50%), 1% crit chance, 2 degree scatter and the ricochet tracer switch.\r\n" +
             "  - Armour: armour penetration curve, blunt damage, torso/helmet arcs and limb fallback.\r\n" +
             "  - Friendly fire categories, AI reactions, impact/near-miss sounds and tuning values.\r\n" +
+            "    Hit feedback and near-miss sounds have separate camera-attenuation switches in the game panel.\r\n" +
             "  - Replay: FHB records its sound and FX events into new replay files. Existing replays do\r\n" +
             "    not contain them; native hit particles remain available in replays.\r\n" +
             "  The editor keeps keys and sections it does not edit verbatim when saving.\r\n" +

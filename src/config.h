@@ -136,6 +136,9 @@ struct SoundSettings {
     float materialMinVolume = 0.15f;
     // Camera/view gain: full volume near the view center, fading to cameraMinVolume near the visible frame edge.
     bool cameraAttenuation = true;
+    // Per-category exceptions to camera attenuation: leave a feedback sound at its full range gain when false.
+    bool hitCameraAttenuation = true;
+    bool nearMissCameraAttenuation = true;
     float cameraInnerRatio = 0.20f;
     float cameraOuterRatio = 1.0f;
     float cameraMinVolume = 0.35f;
@@ -1412,6 +1415,10 @@ inline bool Parse(const std::string& text, Settings* out)
                 if (out->sounds.materialMinVolume > 2.0f) out->sounds.materialMinVolume = 2.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_attenuation")) {
                 out->sounds.cameraAttenuation = value != "0";
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "hit_camera_attenuation")) {
+                out->sounds.hitCameraAttenuation = value != "0";
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "near_miss_camera_attenuation")) {
+                out->sounds.nearMissCameraAttenuation = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "camera_inner_ratio")) {
                 out->sounds.cameraInnerRatio = static_cast<float>(strtod(value.c_str(), nullptr));
                 if (out->sounds.cameraInnerRatio < 0.0f) out->sounds.cameraInnerRatio = 0.0f;

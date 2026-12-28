@@ -58,6 +58,8 @@ float g_uiPostHumanMaterialVolume = 0.25f;
 float g_uiMaterialVolume = 0.9f;
 float g_uiCameraMinVolume = 0.35f;
 bool g_uiCameraAttenuation = true;
+bool g_uiHitCameraAttenuation = true;
+bool g_uiNearMissCameraAttenuation = true;
 float g_uiNearMissRadius = 1.2f;
 float g_uiNearMissVolume = 1.0f;
 int g_uiNearMissDelayMs = 10;
@@ -111,6 +113,8 @@ void SyncSoundUiFromSettings()
     g_uiMaterialVolume = s.materialVolume;
     g_uiCameraMinVolume = s.cameraMinVolume;
     g_uiCameraAttenuation = s.cameraAttenuation;
+    g_uiHitCameraAttenuation = s.hitCameraAttenuation;
+    g_uiNearMissCameraAttenuation = s.nearMissCameraAttenuation;
     g_uiNearMissRadius = s.nearMissRadius;
     g_uiNearMissVolume = s.nearMissVolume;
     g_uiNearMissDelayMs = s.nearMissDelayMs;
@@ -183,6 +187,8 @@ void SaveOptions(const DK2ML_Option*, void*)
         g_settings.sounds.materialVolume = g_uiMaterialVolume;
         g_settings.sounds.cameraMinVolume = g_uiCameraMinVolume;
         g_settings.sounds.cameraAttenuation = g_uiCameraAttenuation;
+        g_settings.sounds.hitCameraAttenuation = g_uiHitCameraAttenuation;
+        g_settings.sounds.nearMissCameraAttenuation = g_uiNearMissCameraAttenuation;
         g_settings.sounds.nearMissRadius = g_uiNearMissRadius;
         g_settings.sounds.nearMissVolume = g_uiNearMissVolume;
         g_settings.sounds.nearMissDelayMs = g_uiNearMissDelayMs;
@@ -295,6 +301,10 @@ void SaveOptions(const DK2ML_Option*, void*)
     WritePrivateProfileStringW(L"sounds", L"camera_min_volume", aiValue, g_configFile.c_str());
     WritePrivateProfileStringW(L"sounds", L"camera_attenuation", g_settings.sounds.cameraAttenuation ? L"1" : L"0",
                                g_configFile.c_str());
+    WritePrivateProfileStringW(L"sounds", L"hit_camera_attenuation",
+                               g_settings.sounds.hitCameraAttenuation ? L"1" : L"0", g_configFile.c_str());
+    WritePrivateProfileStringW(L"sounds", L"near_miss_camera_attenuation",
+                               g_settings.sounds.nearMissCameraAttenuation ? L"1" : L"0", g_configFile.c_str());
     swprintf_s(aiValue, L"%.3f", g_settings.sounds.nearMissRadius);
     WritePrivateProfileStringW(L"sounds", L"near_miss_radius", aiValue, g_configFile.c_str());
     swprintf_s(aiValue, L"%.3f", g_settings.sounds.nearMissVolume);
@@ -752,12 +762,28 @@ void AddOptions()
     cameraAttenuation.structSize = sizeof(DK2ML_Option);
     cameraAttenuation.type = DK2ML_OPTION_BOOL;
     cameraAttenuation.label = "Camera volume attenuation";
-    cameraAttenuation.tooltip = "Lower FHB sounds (including hit and near-miss feedback) toward the edges of the camera view";
+    cameraAttenuation.tooltip = "Master switch: lower FHB sounds toward the edges of the camera view; hit and near-miss sounds have their own opt-outs";
     cameraAttenuation.value = &g_uiCameraAttenuation;
     cameraAttenuation.onChange = SaveOptions;
     AddOption(cameraAttenuation);
+    DK2ML_Option hitCameraAttenuation{};
+    hitCameraAttenuation.structSize = sizeof(DK2ML_Option);
+    hitCameraAttenuation.type = DK2ML_OPTION_BOOL;
+    hitCameraAttenuation.label = "Hit sounds follow camera attenuation";
+    hitCameraAttenuation.tooltip = "Apply camera-view attenuation to armor/flesh hit feedback; off keeps its hit-range fade at full volume";
+    hitCameraAttenuation.value = &g_uiHitCameraAttenuation;
+    hitCameraAttenuation.onChange = SaveOptions;
+    AddOption(hitCameraAttenuation);
+    DK2ML_Option nearMissCameraAttenuation{};
+    nearMissCameraAttenuation.structSize = sizeof(DK2ML_Option);
+    nearMissCameraAttenuation.type = DK2ML_OPTION_BOOL;
+    nearMissCameraAttenuation.label = "Near-miss sounds follow camera attenuation";
+    nearMissCameraAttenuation.tooltip = "Apply camera-view attenuation to near-miss whiz/crack feedback; off keeps its friendly-range fade at full volume";
+    nearMissCameraAttenuation.value = &g_uiNearMissCameraAttenuation;
+    nearMissCameraAttenuation.onChange = SaveOptions;
+    AddOption(nearMissCameraAttenuation);
     addSoundFloat("Camera volume floor (x)",
-                  "Lowest camera-attenuation multiplier for all FHB sounds, including hit and near-miss feedback (default 0.35x)",
+                  "Lowest camera-attenuation multiplier for sounds that follow camera attenuation (default 0.35x)",
                   &g_uiCameraMinVolume, 0.0f, 1.0f, "%.2fx");
 
     DK2ML_Option aiHeader{};

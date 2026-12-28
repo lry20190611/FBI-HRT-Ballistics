@@ -1104,8 +1104,8 @@ inline void PlayHumanSound(bool armourBlocked, const g::Vec3& position, bool ene
     const std::string& selected =
         armourBlocked ? SelectDistantSound(s.armor, s.armorDistant, distant)
                       : SelectDistantSound(s.human, s.humanDistant, distant);
-    // Hit feedback follows the same camera attenuation as other FHB sounds plus the hit-specific range fade.
-    PlaySoundEvent(selected, position, volume, false, false,
+    // Hit feedback can opt out of camera attenuation while keeping its hit-specific range fade.
+    PlaySoundEvent(selected, position, volume, false, !g_config->sounds.hitCameraAttenuation,
                    HitRangeGain(position, enemyHit));
 }
 
@@ -1186,12 +1186,13 @@ inline void QueueNearMissSound(const std::string& sound, const g::Vec3& position
     }
     const int delay = delayOverride >= 0 ? delayOverride : g_config->sounds.nearMissDelayMs;
     if (delay <= 0) {
-        PlaySoundEvent(sound, position, volume, randomChoice, false);
+        PlaySoundEvent(sound, position, volume, randomChoice, !g_config->sounds.nearMissCameraAttenuation);
         return;
     }
     if (g_delayedNearMissSoundCount >= 64) {
         const DelayedNearMissSound oldest = g_delayedNearMissSounds[0];
-        PlaySoundEvent(oldest.sound, oldest.position, oldest.volume, oldest.randomChoice, false);
+        PlaySoundEvent(oldest.sound, oldest.position, oldest.volume, oldest.randomChoice,
+                       !g_config->sounds.nearMissCameraAttenuation);
         for (int i = 1; i < g_delayedNearMissSoundCount; ++i) {
             g_delayedNearMissSounds[i - 1] = g_delayedNearMissSounds[i];
         }
@@ -1215,7 +1216,8 @@ inline void FlushDelayedNearMissSounds()
     for (int i = 0; i < g_delayedNearMissSoundCount; ++i) {
         const DelayedNearMissSound entry = g_delayedNearMissSounds[i];
         if (entry.dueMs <= now) {
-            PlaySoundEvent(entry.sound, entry.position, entry.volume, entry.randomChoice, false);
+            PlaySoundEvent(entry.sound, entry.position, entry.volume, entry.randomChoice,
+                           !g_config->sounds.nearMissCameraAttenuation);
         } else {
             g_delayedNearMissSounds[kept++] = entry;
         }
@@ -3667,8 +3669,7 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
         if (distance2 > radius2) {
             continue;
         }
-        // Whiz feedback follows camera attenuation like the rest of FHB's sounds: a friendly near-miss far outside
-        // the player's view should not play at full volume.
+        // Whiz can follow camera attenuation or stay at full gain (range fade still applies), independent of hits.
         if (crackEnabled && !crackSound.empty()) {
             QueueNearMissSound(crackSound, p, crackVolume, soundSettings.nearMissRandom, crackDelayMs);
         }
