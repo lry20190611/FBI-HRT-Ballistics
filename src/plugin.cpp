@@ -752,12 +752,12 @@ void AddOptions()
     cameraAttenuation.structSize = sizeof(DK2ML_Option);
     cameraAttenuation.type = DK2ML_OPTION_BOOL;
     cameraAttenuation.label = "Camera volume attenuation";
-    cameraAttenuation.tooltip = "Lower non-hit sounds toward the edges of the camera view; hit feedback ignores camera gain";
+    cameraAttenuation.tooltip = "Lower FHB sounds (including hit and near-miss feedback) toward the edges of the camera view";
     cameraAttenuation.value = &g_uiCameraAttenuation;
     cameraAttenuation.onChange = SaveOptions;
     AddOption(cameraAttenuation);
     addSoundFloat("Camera volume floor (x)",
-                  "Lowest camera-attenuation multiplier for normal sounds; hit sounds ignore camera attenuation (default 0.35x)",
+                  "Lowest camera-attenuation multiplier for all FHB sounds, including hit and near-miss feedback (default 0.35x)",
                   &g_uiCameraMinVolume, 0.0f, 1.0f, "%.2fx");
 
     DK2ML_Option aiHeader{};

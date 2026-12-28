@@ -77,8 +77,8 @@ struct SoundSettings {
     std::string armorDistant = "fhb_bodyarmor_distant";
     float humanVolume = 1.0f;
     float armorVolume = 1.0f;
-    // All armor/flesh hit sounds get this extra impact multiplier. They also bypass camera attenuation so enemy
-    // hits keep their punch when the camera is panned or zoomed away.
+    // All armor/flesh hit sounds get this extra impact multiplier. They also follow camera attenuation and
+    // keep their own hit-range fade.
     float hitVolume = 1.0f;
     // Friendly/squad hit sounds start fading later than other sounds; still zero at friendlyRange.
     float hitFadeStart = 8.0f;

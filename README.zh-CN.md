@@ -69,11 +69,11 @@
 
 - `near_miss_radius=1.2`：子弹轨迹水平距离角色多近算近失弹。
 - `near_miss_whiz=fhb_near_miss_whiz`、`near_miss_crack=fhb_near_miss_crack`：每次近失都播放 whiz 组；`near_miss_crack` 是通用回退。弹药模板 `audibleSoundRadius` 达到 `near_miss_crack_min_audible_radius=10` 时，按弹种选择的 crack 延迟 10 毫秒排在 whiz 之前：手枪/PDW 用 `near_miss_crack_9`，小口径步枪（5.45/5.56/5.8）用 `near_miss_crack_545`，更大口径步枪用 `near_miss_crack_762`，霰弹用 `near_miss_crack_shotgun`；<10（或未知半径）只播放 whiz。
-- `near_miss_volume=1.0`：近失弹 whiz 音量倍率。`near_miss_crack_volume=1.0` 是仅作用于 crack 的额外倍率（默认下 crack 总音量为 1.0 倍）。`near_miss_delay_ms=10` 是无 crack 子弹的 whiz 基础延迟；`near_miss_crack_delay_ms=10` 让 crack 延迟 10 毫秒入队，`near_miss_crack_gap_ms=10` 让 whiz 在 crack 后再隔 10 毫秒入队。近失弹声不受相机衰减（仍受友军距离衰减），因为它本身就发生在友军附近。
+- `near_miss_volume=1.0`：近失弹 whiz 音量倍率。`near_miss_crack_volume=1.0` 是仅作用于 crack 的额外倍率（默认下 crack 总音量为 1.0 倍）。`near_miss_delay_ms=10` 是无 crack 子弹的 whiz 基础延迟；`near_miss_crack_delay_ms=10` 让 crack 延迟 10 毫秒入队，`near_miss_crack_gap_ms=10` 让 whiz 在 crack 后再隔 10 毫秒入队。近失弹声同时受相机衰减和友军距离衰减。
 - `distant_sound_distance=8.0`：距最近存活友军超过该距离时，有 `_distant` 组的类别会使用远距离素材；设为0关闭。`plastic` 的穿透概率、伤害衰减和穿甲衰减沿用 thickmetal，用于冰箱及塑料家具，普通命中特效使用 wall 的；`soil` 沿用 fence 的弹道配置，用于沙袋，普通命中特效同样使用 wall 的；两者跳弹仍使用金属火花。未分类阻挡物播放 soil 音效，但不会获得 soil 的穿透能力。`glass` 只预留：穿透概率100%、伤害/穿甲保留100%（衰减损失0）、不播放特效、玻璃音效已接入，默认不归类任何物品。`heavybullet_gen`、`hel_ric`、`water` 仍未调用。
 - `near_miss_friendly_only=1`：只有玩家方 `GOODGUY` 普通战斗人员触发 whiz；平民、人质、被救援角色、VIP/HVT 和敌人不会触发。
 - `armor_volume=1.0`、`human_volume=1.0`：身体护甲格挡声和肉体命中声的独立音量倍率。命中声从真实客户端伤害结果触发（护甲挡住 / 穿透 / 无甲肉体命中），而不是只依赖穿透轨迹。
-- `hit_volume=1.0`：所有护甲/肉体命中声（敌我双方）的音量倍率。命中声不受相机衰减。友方/队友命中使用 `hit_fade_start=8.0`（距离最近存活友军 8 米内满音量，到 `friendly_range=30` 平滑归零）。
+- `hit_volume=1.0`：所有护甲/肉体命中声（敌我双方）的音量倍率。命中声和其他 FHB 音效一样受相机衰减。友方/队友命中使用 `hit_fade_start=8.0`（距离最近存活友军 8 米内满音量，到 `friendly_range=30` 平滑归零）。
 - `hit_sound_delay_ms=25`：命中提示声会先入队，延迟这么短的时间再播放，让枪声先响起、避免枪声盖住命中声；设为 0 关闭延迟。
 - `ricochet_damage_fraction=0.5`、`ricochet_penetration_fraction=0.5`：跳弹直接命中造成50%伤害，并使用该发子弹有效穿甲的50%。跳弹命中人体现在走正常的护甲/伤害结算（包括友伤），不再使用旧的按护甲等级直接拦截的静态预检查。
 - `ricochet_crit_chance=1.0`：所有跳弹直接命中都有1%暴击率。`ricochet_angle_jitter_deg=2.0`：反射方向在任意径向做±2°的二维锥形随机散布（两个互相垂直的轴，X/Y/Z都会变化，不再只是上下角度），避免连续跳弹总是落在完全相同的位置；会钻回墙面一侧的样本会被拒绝（设为0关闭随机偏转）。
