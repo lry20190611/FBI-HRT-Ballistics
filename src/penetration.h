@@ -2768,19 +2768,18 @@ inline float ArmorProbability(float diff, int preset)
     if (preset == 0) { // vanilla: deterministic armour level comparison
         return diff >= 0.0f ? 1.0f : 0.0f;
     }
-    // Piecewise curve shared by realistic/custom (P0 15%) and hardcore (P0 20%):
-    // 0% at diff <= -5; 0-P0 below 0; P0-50% to +5; 50-95% to +10; 95-100% to +15.
+    // Continuous curve shared by realistic/custom (P0 15%) and hardcore (P0 20%):
+    // 0% at diff <= -5; 0-P0 below 0; P0-90% to +5; 90-100% to +10; 100% at +10 and above.
+    // Keep every point distinct instead of snapping distance-decayed AP to a 5-point tier.
     const float p0 = preset == 2 ? 0.20f : 0.15f;
     if (diff <= -5.0f) {
         p = 0.0f;
     } else if (diff < 0.0f) {
         p = p0 * (diff + 5.0f) / 5.0f;
     } else if (diff < 5.0f) {
-        p = p0 + (0.50f - p0) * diff / 5.0f;
+        p = p0 + (0.90f - p0) * diff / 5.0f;
     } else if (diff < 10.0f) {
-        p = 0.50f + (diff - 5.0f) * 0.09f;
-    } else if (diff < 15.0f) {
-        p = 0.95f + (diff - 10.0f) * 0.01f;
+        p = 0.90f + (diff - 5.0f) * 0.02f;
     } else {
         p = 1.0f;
     }
@@ -2794,7 +2793,10 @@ inline float ArmorReduction(float thr, float pen, const cfg::Settings& settings)
     }
     const float cap = settings.armorPreset == 3 ? settings.armorReductionMax :
                       (settings.armorPreset == 2 ? 0.50f : 0.40f);
-    float reduction = (thr - pen + 15.0f) / 15.0f * 0.40f;
+    // The vanilla preset keeps the original 15-point falloff. The realistic/custom/hardcore
+    // curves now stop reducing a penetrating hit at +5 AP instead of +15.
+    const float fullAdvantage = settings.armorPreset == 0 ? 15.0f : 5.0f;
+    float reduction = (thr - pen + fullAdvantage) / fullAdvantage * 0.40f;
     if (reduction < 0.0f) {
         reduction = 0.0f;
     }
@@ -2886,6 +2888,14 @@ inline void RunArmorAcceptanceTests()
         bool helmet;
     };
     const Case cases[] = {
+        {"pen45 thr50", 45.0f, 50.0f, 60.0f, false},
+        {"pen50 thr50", 50.0f, 50.0f, 60.0f, false},
+        {"pen51 thr50", 51.0f, 50.0f, 60.0f, false},
+        {"pen52 thr50", 52.0f, 50.0f, 60.0f, false},
+        {"pen53 thr50", 53.0f, 50.0f, 60.0f, false},
+        {"pen54 thr50", 54.0f, 50.0f, 60.0f, false},
+        {"pen55 thr50", 55.0f, 50.0f, 60.0f, false},
+        {"pen60 thr50", 60.0f, 50.0f, 60.0f, false},
         {"pen50 thr59", 50.0f, 59.0f, 70.0f, false},
         {"pen50 thr56", 50.0f, 56.0f, 70.0f, false},
         {"helmet pen50 thr40", 50.0f, 40.0f, 45.0f, true},
