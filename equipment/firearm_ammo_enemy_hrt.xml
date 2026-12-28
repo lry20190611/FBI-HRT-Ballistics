@@ -1,0 +1,499 @@
+<Equipment>
+
+	<Ammo name="57FMJ_P90_Enemy_HRT">
+
+		<Params	roundsPerSecond="15"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="12" end="10" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="30"/>
+			<ArmorPenetration start="64" end="57" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="380HP_PM_Enemy_HRT">
+
+		<Params	roundsPerSecond="7.2"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="25" end="12" startDist="0" endDist="24"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="25"/>
+			<ArmorPenetration start="10" end="10" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="918HP_PM_Enemy_HRT">
+
+		<Params	roundsPerSecond="6.8"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="30" end="12" startDist="0" endDist="27"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="30"/>
+			<ArmorPenetration start="10" end="10" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919FMJ_G17_Enemy_HRT">
+
+		<Params	roundsPerSecond="7"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="17" end="15" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="40"/>
+			<ArmorPenetration start="30" end="20" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919FMJ_G18C_Enemy_HRT">
+
+		<Params	roundsPerSecond="21"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="17" end="12" startDist="0" endDist="20"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="20"/>
+			<ArmorPenetration start="30" end="20" startDist="0" endDist="20"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919FMJ_TEC9auto_Enemy_HRT">
+
+		<Params	roundsPerSecond="11.66"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="15" end="15" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="25"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919FMJ_MAC10_Enemy_HRT">
+
+		<Params	roundsPerSecond="18.16"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="14" end="13" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="0" end="0" startDist="0" endDist="25"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919FMJ_UZI_Enemy_HRT">
+
+		<Params	roundsPerSecond="10"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="20" end="16" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="50"/>
+			<ArmorPenetration start="30" end="30" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919FMJ_MP5_Enemy_HRT">
+
+		<Params	roundsPerSecond="13.3"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="20" end="15" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="45"/>
+			<ArmorPenetration start="30" end="30" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919FMJ_MP5K_Enemy_HRT">
+
+		<Params	roundsPerSecond="15"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="17" end="15" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="45"/>
+			<ArmorPenetration start="30" end="30" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="919JHP_MP5K_Enemy_HRT">
+
+		<Params	roundsPerSecond="15"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="27" end="12" startDist="0" endDist="30"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="30"/>
+			<ArmorPenetration start="30" end="20" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="40FMJ_G22_Enemy_HRT">
+
+		<Params	roundsPerSecond="6.8"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.8"
+				silenced="0">
+			<Damage start="20" end="18" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="40"/>
+			<ArmorPenetration start="30" end="20" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="40FMJ_MP540_Enemy_HRT">
+
+		<Params	roundsPerSecond="13.3"
+				audibleSoundRadius="50"
+				physicsImpactForce="2.0"
+				silenced="0">
+			<Damage start="22.5" end="18" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="45"/>
+			<ArmorPenetration start="30" end="30" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="45FMJ_M1911_Enemy_HRT">
+
+		<Params	roundsPerSecond="6.5"
+				audibleSoundRadius="50"
+				physicsImpactForce="4.0"
+				silenced="0">
+			<Damage start="25.2" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="50"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="45FMJ_M1911Sup_Enemy_HRT">
+
+		<Params	roundsPerSecond="8"
+				audibleSoundRadius="7"
+				physicsImpactForce="4.0"
+				silenced="1">
+			<Damage start="25.2" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="50"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="357FMJ_SW6862_Enemy_HRT">
+
+		<Params	roundsPerSecond="4.5"
+				audibleSoundRadius="50"
+				physicsImpactForce="4.0"
+				silenced="0">
+			<Damage start="35" end="18" startDist="3" endDist="15"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="20"/>
+			<ArmorPenetration start="20" end="18" startDist="0" endDist="15"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="50AEFMJ_DesertEagle_Enemy_HRT">
+
+		<Params	roundsPerSecond="4.44"
+				audibleSoundRadius="50"
+				physicsImpactForce="6.5"
+				silenced="0">
+			<Damage start="40" end="34" startDist="0" endDist="50"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="55"/>
+			<ArmorPenetration start="53" end="49" startDist="0" endDist="7"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="223FMJ_AR15_Enemy_HRT">
+
+		<Params roundsPerSecond="6.5"
+				audibleSoundRadius="100"
+				physicsImpactForce="2.0"
+				>
+			<Damage start="26" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="53" end="49" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="556x45FMJ_AR15_Enemy_HRT">
+
+		<Params roundsPerSecond="6.5"
+				audibleSoundRadius="100"
+				physicsImpactForce="2.0"
+				>
+			<Damage start="28" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x39FMJ_AK47_Enemy_HRT">
+
+		<Params roundsPerSecond="10"
+				audibleSoundRadius="100"
+				physicsImpactForce="2.0"
+				>
+			<Damage start="25" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="545x39FMJ_AKS74U_Enemy_HRT">
+
+		<Params roundsPerSecond="12"
+				audibleSoundRadius="20"
+				physicsImpactForce="1.7"
+				>
+			<Damage start="27" end="15" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="556x45FMJ_M4A1_Enemy_HRT">
+
+		<Params roundsPerSecond="15"
+				audibleSoundRadius="100"
+				physicsImpactForce="2.0"
+				>
+			<Damage start="28" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="556x45FMJ_G36C_Enemy_HRT">
+
+		<Params roundsPerSecond="12.5"
+				audibleSoundRadius="100"
+				physicsImpactForce="2.0"
+				>
+			<Damage start="26" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+
+	<Ammo name="556x45AP_G36C_Enemy_HRT">
+
+		<Params roundsPerSecond="12.5"
+				audibleSoundRadius="100"
+				physicsImpactForce="2.0"
+				>
+			<Damage start="20" end="14" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="70" end="64" startDist="0" endDist="7"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="556x45FMJ_M249_Enemy_HRT">
+
+		<Params	roundsPerSecond="13"
+				audibleSoundRadius="100"
+				physicsImpactForce="2.0"
+				>
+			<Damage start="28" end="20" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x51FMJ_FAL_Enemy_HRT">
+
+		<Params roundsPerSecond="11.66"
+				audibleSoundRadius="100"
+				physicsImpactForce="5.0"
+				>
+			<Damage start="45" end="43" startDist="0" endDist="40"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x51FMJ_G3A3_Enemy_HRT">
+
+		<Params roundsPerSecond="10"
+				audibleSoundRadius="100"
+				physicsImpactForce="5.0"
+				>
+			<Damage start="45" end="43" startDist="0" endDist="40"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x51FMJ_M14_Enemy_HRT">
+
+		<Params roundsPerSecond="12.5"
+				audibleSoundRadius="100"
+				physicsImpactForce="5.0"
+				>
+			<Damage start="45" end="43" startDist="0" endDist="40"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x51FMJ_SR25Sup_Enemy_HRT">
+
+		<Params roundsPerSecond="6"
+				audibleSoundRadius="30"
+				physicsImpactForce="4.0"
+				silenced="1"
+				>
+			<Damage start="50" end="50" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="20" end="20" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="308SP_HR_Enemy_HRT">
+
+		<Params	roundsPerSecond="0.9"
+				audibleSoundRadius="100"
+				physicsImpactForce="5.0"
+				overpenetrates="0">
+			<Damage start="60" end="40" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="20" end="20" startDist="0" endDist="100"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x51FMJ_M24_Enemy_HRT">
+
+		<Params	roundsPerSecond="0.9"
+				audibleSoundRadius="100"
+				physicsImpactForce="5.0"
+				overpenetrates="0">
+			<Damage start="50" end="50" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="20" end="20" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="57" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x54FMJ_SVD_Enemy_HRT">
+
+		<Params roundsPerSecond="3.5"
+				audibleSoundRadius="100"
+				physicsImpactForce="6.0"
+				>
+			<Damage start="50" end="50" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="20" end="20" startDist="0" endDist="100"/>
+			<ArmorPenetration start="57" end="30" startDist="20" endDist="60"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="762x63FMJ_M1Garand_Enemy_HRT">
+
+		<Params roundsPerSecond="3.5"
+				audibleSoundRadius="100"
+				physicsImpactForce="7.0"
+				>
+			<Damage start="50" end="43" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="70" end="57" startDist="0" endDist="30"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="50FMJ_M82A1_Enemy_HRT">
+
+		<Params roundsPerSecond="1.5"
+				audibleSoundRadius="300"
+				physicsImpactForce="20.0"
+				damageType="0"
+				silenced="0"
+				overpenetrates="1">
+			<Damage start="100" end="93" startDist="0" endDist="100"/>
+			<CriticalChancePercent start="1" end="0" startDist="0" endDist="100"/>
+			<ArmorPenetration start="70" end="70" startDist="0" endDist="100"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="12GA1BUCK_SO_Enemy_HRT">
+
+		<Params roundsPerSecond="50"
+				audibleSoundRadius="30"
+				physicsImpactForce="2.5"
+				>
+			<Damage start="8" end="1" startDist="0" endDist="27"/>
+			<CriticalChancePercent start="0" end="0" startDist="0" endDist="15"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="15"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="12GA1BUCK_DB_Enemy_HRT">
+
+		<Params roundsPerSecond="50"
+				audibleSoundRadius="30"
+				physicsImpactForce="2.5"
+				>
+			<Damage start="8" end="1" startDist="0" endDist="40"/>
+			<CriticalChancePercent start="0" end="0" startDist="0" endDist="15"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="15"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="12GA1BUCK_Ithaca37_Enemy_HRT">
+
+		<Params roundsPerSecond="1.7"
+				audibleSoundRadius="50"
+				physicsImpactForce="3.5"
+				>
+			<Damage start="8" end="1" startDist="0" endDist="35"/>
+			<CriticalChancePercent start="0" end="0" startDist="0" endDist="15"/>
+			<ArmorPenetration start="20" end="20" startDist="0" endDist="15"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="12GA00BUCK_M500_Enemy_HRT">
+
+		<Params roundsPerSecond="1.5"
+				audibleSoundRadius="50"
+				physicsImpactForce="3.5"
+				>
+			<Damage start="15" end="3" startDist="0" endDist="35"/>
+			<CriticalChancePercent start="0.15" end="0" startDist="0" endDist="7"/>
+			<ArmorPenetration start="49" end="20" startDist="0" endDist="20"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="12GA00BUCK_M590A1_Enemy_HRT">
+
+		<Params roundsPerSecond="1.5"
+				audibleSoundRadius="50"
+				physicsImpactForce="3.5"
+				>
+			<Damage start="15" end="3" startDist="0" endDist="35"/>
+			<CriticalChancePercent start="0.15" end="0" startDist="0" endDist="20"/>
+			<ArmorPenetration start="49" end="20" startDist="0" endDist="20"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="12GA00BUCK_R870_Enemy_HRT">
+
+		<Params roundsPerSecond="1.5"
+				audibleSoundRadius="50"
+				physicsImpactForce="3.5"
+				>
+			<Damage start="15" end="3" startDist="0" endDist="35"/>
+			<CriticalChancePercent start="0.15" end="0" startDist="0" endDist="15"/>
+			<ArmorPenetration start="49" end="20" startDist="0" endDist="20"/>
+		</Params>
+	</Ammo>
+
+	<Ammo name="12GA00BUCK_Saiga12_Enemy_HRT">
+
+		<Params roundsPerSecond="4.5"
+				audibleSoundRadius="50"
+				physicsImpactForce="3.5"
+				>
+			<Damage start="15" end="3" startDist="0" endDist="30"/>
+			<CriticalChancePercent start="0.15" end="0" startDist="0" endDist="10"/>
+			<ArmorPenetration start="49" end="20" startDist="0" endDist="15"/>
+		</Params>
+	</Ammo>
+
+</Equipment>

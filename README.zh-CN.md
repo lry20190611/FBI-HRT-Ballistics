@@ -100,12 +100,19 @@ Modloader 选项面板现在提供这些声音配置：友军听觉范围、普�
 
 `FHB_WallPen_Editor.exe` 可编辑穿透、口径、弹药映射、表面、衰减和护甲设置。`Scan_Ammo.bat` / `tools/classify_ammo.py` 会扫描已安装的游戏与创意工坊 XML，补全新弹药和口径。修改前请备份配置；大部分设置需要完全重启游戏。
 
+## FBI HRT 弹药覆盖
+
+`equipment/firearm_ammo_hrt.xml` 和 `equipment/firearm_ammo_enemy_hrt.xml` 是 FBI HRT 的完整弹药覆盖文件。只修改 40–60 区间的 `ArmorPenetration` 起止值，使其在 FHB Realistic 的护甲结果（击穿概率、伤害减免、钝伤）下，尽可能保持原版“穿甲 ≥ 护甲等级即全额穿透”机制在 FBI HRT 各躯干防护等级上的表现。伤害、射速、暴击率、距离曲线及其他字段均不变。
+
+映射：`40 → 49`、`42 → 49`、`45 → 53`、`50 → 57`、`52 → 60`、`54 → 60`、`55 → 64`、`60 → 70`；低于 40 或高于 60 的值不动。请让 FHB 排在 FBI HRT 之后启用，以确保 FHB 的定义生效。运行 `python tools/rebalance_hrt_ammo.py` 可重新生成，加 `--check` 只验证不重写。
+
 ## 仓库结构
 
 ```text
 src/                 原生插件源码（C++17，CMake + MSVC x64）
 editor/Program.cs    WinForms 配置编辑器源码
-tools/               配置生成器与弹药分类器
+tools/               配置生成器、弹药分类器与 HRT 弹药覆盖生成器
+equipment/           FBI HRT 弹药覆盖（仅穿透）
 defaults/            随附默认 penetration.ini
 sounds/              随附音效
 native/              预构建发布 DLL

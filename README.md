@@ -100,12 +100,19 @@ The full runtime configuration lives at the `penetration.ini` path shown above. 
 
 `FHB_WallPen_Editor.exe` edits penetration, calibers, ammo mappings, surfaces, attenuation, and armor settings. `Scan_Ammo.bat` / `tools/classify_ammo.py` scans installed game and Workshop XML for new ammunition and calibers. Back up local changes before editing; the game must be fully restarted after changing most settings.
 
+## FBI HRT ammunition overrides
+
+`equipment/firearm_ammo_hrt.xml` and `equipment/firearm_ammo_enemy_hrt.xml` are complete ammo overrides for FBI HRT. Only `ArmorPenetration` start/end values in the 40–60 band are changed. They are remapped so FHB's realistic armor outcome (penetration probability, reduced damage and blunt damage) best preserves the round's vanilla all-or-nothing armor performance across FBI HRT's torso protection tiers. Damage, fire rate, critical chance, distance curves and every other field stay unchanged.
+
+Mapping: `40 → 49`, `42 → 49`, `45 → 53`, `50 → 57`, `52 → 60`, `54 → 60`, `55 → 64`, `60 → 70`. Values below 40 or above 60 are untouched. Enable FHB after FBI HRT in the mod order so FHB's definitions win. Regenerate with `python tools/rebalance_hrt_ammo.py`; add `--check` to verify the checked-in overrides without rewriting them.
+
 ## Repository layout
 
 ```text
 src/                 Native plugin source (C++17, CMake + MSVC x64)
 editor/Program.cs    WinForms configuration editor source
-tools/               Config generator and ammunition classifier
+tools/               Config generator, ammunition classifier and HRT ammo override generator
+equipment/           FBI HRT ammunition overrides (penetration only)
 defaults/            Shipped default penetration.ini
 sounds/              Bundled impact audio
 native/              Prebuilt release DLL
