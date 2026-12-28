@@ -2768,11 +2768,12 @@ inline float ArmorProbability(float diff, int preset)
     if (preset == 0) { // vanilla: deterministic armour level comparison
         return diff >= 0.0f ? 1.0f : 0.0f;
     }
-    // Continuous curve: realistic/custom use P0 15% and 85% at +5; hardcore uses P0 20% and 90% at +5.
-    // 0% at diff <= -5; 0-P0 below 0; P0 to the +5 value by +5; that value to 100% by +10.
+    // Continuous curve shared by realistic/custom/hardcore: P0 15%, 85% at +5 and 100% at +10.
+    // 0% at diff <= -5; 0-P0 below 0; P0 to 85% by +5; 85-100% by +10. Hardcore is differentiated
+    // by armor damage reduction, not by penetration chance.
     // Keep every point distinct instead of snapping distance-decayed AP to a 5-point tier.
-    const float p0 = preset == 2 ? 0.20f : 0.15f;
-    const float p5 = (preset == 1 || preset == 3) ? 0.85f : 0.90f;
+    const float p0 = 0.15f;
+    const float p5 = 0.85f;
     if (diff <= -5.0f) {
         p = 0.0f;
     } else if (diff < 0.0f) {
@@ -2793,11 +2794,12 @@ inline float ArmorReduction(float thr, float pen, const cfg::Settings& settings)
         return 0.0f;
     }
     const float cap = settings.armorPreset == 3 ? settings.armorReductionMax :
-                      (settings.armorPreset == 2 ? 0.50f : 0.40f);
+                      (settings.armorPreset == 2 ? 0.60f : 0.40f);
     // The vanilla preset keeps the original 15-point falloff. The realistic/custom/hardcore
     // curves now stop reducing a penetrating hit at +5 AP instead of +15.
     const float fullAdvantage = settings.armorPreset == 0 ? 15.0f : 5.0f;
-    float reduction = (thr - pen + fullAdvantage) / fullAdvantage * 0.40f;
+    const float reductionAtParity = settings.armorPreset == 2 ? 0.60f : 0.40f;
+    float reduction = (thr - pen + fullAdvantage) / fullAdvantage * reductionAtParity;
     if (reduction < 0.0f) {
         reduction = 0.0f;
     }
