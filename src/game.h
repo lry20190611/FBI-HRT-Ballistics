@@ -69,6 +69,32 @@ static_assert(offsetof(RaycastResult, blocking) == 40, "bBlocking at +40");
 
 struct Vec2 { float x, z; };
 
+// WallTree's intrusive root list and one node of a wall tree.
+struct WallNode;
+struct WallNodeList {
+    int32_t capacity;
+    int32_t pad0;
+    WallNode** roots;
+    int32_t count;
+    bool userMemory;
+    unsigned char pad1[3];
+};
+static_assert(sizeof(WallNodeList) == 24, "List<sWallNode*> is 24 bytes");
+
+struct WallNode {
+    WallNode* parent;
+    int32_t numChildren;
+    int32_t pad0;
+    WallNode* children[5];
+    Vec2 p;
+    bool cut;
+    unsigned char pad1[3];
+    uint32_t id;
+};
+static_assert(sizeof(WallNode) == 72, "sWallNode is 72 bytes");
+static_assert(offsetof(WallNode, p) == 0x38, "sWallNode::p at +0x38");
+static_assert(offsetof(WallNode, cut) == 0x40, "sWallNode::cut at +0x40");
+
 struct DirectionInterpolator {
     Vec3 previous;      // +0
     Vec3 current;       // +12
@@ -156,8 +182,15 @@ inline dk2ml::Fn<bool(void*)> ArmorTakeDamage{"Armor::TakeDamage", dk2ml::Option
 // charge uses and what keeps the hole small instead of deleting the whole segment.
 inline dk2ml::Fn<void(void*, const void*)> WallTakeDamage{"Wall_Server::TakeDamage", dk2ml::Optional};
 inline dk2ml::Global<void*> Wall_typeList{"Wall_Server::typeList", dk2ml::Optional};
-// Shield detection: a shielded human holds a Shield equipment item. Human_Server::m_pEquippedItem -> Equipment
-// ::m_pTemplate -> Equipment_Template::type, compared with EquipmentType::eType::SHIELD.
+inline dk2ml::Field<void*> Wall_tree{"Wall_Server", "m_tree", dk2ml::Optional};
+inline dk2ml::Field<float> WallTemplate_width{"Wall_Template", "width", dk2ml::Optional};
+inline dk2ml::Field<void*> WallTemplate_breakTemplate{
+    "Wall_Template", "wallBreakTemplate", dk2ml::Optional};
+inline dk2ml::Global<void*> BasicEntity_typeList{"BasicEntity_Server::typeList", dk2ml::Optional};
+inline dk2ml::Field<bool> Entity_createdAfterLoadTime{"Entity_Server", "m_bCreatedAfterLoadTime", dk2ml::Optional};
+// Equipment instances expose their Equipment_Template::type. The native damage path picks the active shield with
+// Human_Server::GetEquipmentByType; the FHB Armor::TakeDamage hook uses the same type IDs to identify shield/armour/
+// helmet pieces.
 inline dk2ml::Field<void*> Human_equipped{"Human_Server", "m_pEquippedItem", dk2ml::Optional};
 inline dk2ml::Field<void*> Equipment_template{"Equipment", "m_pTemplate", dk2ml::Optional};
 inline dk2ml::Field<int32_t> EquipmentTemplate_type{"Equipment_Template", "type", dk2ml::Optional};
@@ -261,6 +294,11 @@ struct HearingEvent {
 };
 static_assert(sizeof(HearingEvent) == 64, "AI::sAwarenessEvent is 64 bytes");
 inline dk2ml::Field<uint8_t> EntityTemplate_nameHash{"Entity_Template", "nameHash"};
+// Authored physical collision flags from <PhysicalParams solid="...">, independent of the temporal door state. The
+// game clears COL_SOLID on an open door, so this template value is what tells whether the closed door blocked bullets.
+inline dk2ml::Field<int32_t> EntityTemplate_physicalParams{"Entity_Template", "physicalParams", dk2ml::Optional};
+inline dk2ml::Field<uint32_t> PhysicalParams_collisionFlags{"sPhysicalParams", "collisionFlags",
+                                                            dk2ml::Optional};
 inline dk2ml::Field<void*> HashedString_pString{"HashedString", "m_pString"};
 inline dk2ml::Field<uint8_t> EquipmentTemplate_name{"Equipment_Template", "name"};
 inline dk2ml::Field<uint8_t> Firearm_shootsBullets{"Firearm", "m_shootsBullets"};
@@ -279,6 +317,12 @@ inline dk2ml::Field<uint8_t> Ammo_damage{"EqpAmmo_Template", "damage", dk2ml::Op
 inline dk2ml::Field<uint32_t> Equipment_ownerId{"Equipment", "m_ownerId", dk2ml::Optional};
 inline dk2ml::Global<void*> g_pGameServer{"g_pGameServer", dk2ml::Optional};
 inline dk2ml::Fn<bool(void*)> GameServer_IsGamePaused{"GameServer::IsGamePaused", dk2ml::Optional};
+// Native runtime entity creation used by wall damage itself to spawn breakTemplate pieces.
+inline dk2ml::Fn<void*(void*, const char*, const void*)> GameServer_CreateRuntimeEntity{
+    "GameServer::CreateRuntimeEntity", dk2ml::Optional};
+inline dk2ml::Fn<void(void*)> Entity_Init{"?Init@Entity_Common@@UEAAXXZ", dk2ml::Optional};
+inline dk2ml::Fn<void(void*, const Vec3*, const Matrix3*, float)> Entity_SetTransform{
+    "?SetTransform@Entity_Common@@QEAAXAEBVVector3@@AEBVMatrix3@@M@Z", dk2ml::Optional};
 inline dk2ml::Fn<void*(void*, uint32_t)> GetHumanEntity{
     "??$GetEntity@VHuman_Server@@@GameServer@@QEAAPEAVHuman_Server@@I@Z", dk2ml::Optional};
 inline dk2ml::Field<uint32_t> Entity_groupId{"Entity_Common", "m_groupId", dk2ml::Optional};
@@ -321,6 +365,10 @@ inline dk2ml::Fn<bool(void*, Vec2, float, bool)> Human_HasFriendliesInLOF{"AI::H
                                                                          dk2ml::Optional};
 inline dk2ml::Field<bool> Human_needsRescue{"Human_Server", "m_needsRescue", dk2ml::Optional};
 inline dk2ml::Field<Vec3> Entity_origin{"Entity_Common", "m_origin", dk2ml::Optional};
+inline dk2ml::Field<Vec3> Entity_left{"Entity_Common", "m_left", dk2ml::Optional};
+inline dk2ml::Field<Vec3> Entity_up{"Entity_Common", "m_up", dk2ml::Optional};
+inline dk2ml::Field<Vec3> Entity_forward{"Entity_Common", "m_forward", dk2ml::Optional};
+inline dk2ml::Field<float> Entity_scale{"Entity_Common", "m_scale", dk2ml::Optional};
 inline dk2ml::Field<uint32_t> Entity_id{"Entity_Common", "m_id", dk2ml::Optional};
 inline dk2ml::Field<uint32_t> Human_moveFlags{"Human_Server", "m_moveFlags", dk2ml::Optional};
 inline dk2ml::Enum MoveFlagCrouched{"Human_Server::eMoveFlags", "MOVEFLAG_CROUCHED"};
@@ -399,6 +447,20 @@ inline const char* TemplateName(void* entity)
         return nullptr;
     }
     return dk2ml::At<const char*>(templ, hashAt + stringAt);
+}
+
+// The WallBrokenEdge template name configured on a wall's Wall_Template.
+inline const char* WallBreakTemplateName(void* wall)
+{
+    if (!wall || !Entity_pTemplate.Resolved() || !WallTemplate_breakTemplate.Resolved()) {
+        return nullptr;
+    }
+    void* templ = Entity_pTemplate(wall);
+    const int32_t at = WallTemplate_breakTemplate.Offset();
+    if (!templ || at < 0) {
+        return nullptr;
+    }
+    return dk2ml::At<const char*>(templ, at);
 }
 
 // The ammo template's name, e.g. "556FMJM855_M4"; nullptr when there is none.

@@ -32,6 +32,8 @@ namespace pen {
 
 enum { MAX_SHOTS = 16, MAX_HITS = 128, MAX_RECORD = 48, MAX_FRIENDLY = 8 };
 
+inline thread_local int g_probing = 0;
+
 struct EquipmentSound {
     float normal = -1.0f;
     float placing = -1.0f;
@@ -220,6 +222,12 @@ struct Shot {
     };
     PendingVip pendingVips[4];
     int pendingVipCount = 0;
+    // Human hits inserted after Apply (enemy HVT synthetic path); resolved with the normal human roll afterwards.
+    void* postHumanVips[8] = {};
+    int postHumanVipCount = 0;
+    // Human bodies passed by this shot in Apply, and the AP factor those passed bodies kept.
+    int humanBodiesPassed = 0;
+    float humanApKept = 1.0f;
     int caliber = 0;
     int humanRoll = -1; // -1: no opinion; 0: blocked; 1: the game pierced the first human
     bool passedHumanForSound = false; // earlier ray pass(es) of this shot went through a human body
@@ -264,18 +272,18 @@ struct Shot {
     };
     DamageStep steps[MAX_RECORD];
     int stepCount = 0;
-    struct ShieldLayer {
-        void* carrier = nullptr;
-        bool penetrated = false;
-        float reduction = 0.0f;
-        float threshold = 0.0f;
-        float pen = 0.0f;
-        float referenceMax = 0.0f;
-        float probability = 0.0f;
-        float roll = 0.0f;
+    // Shield and body-armour layers resolve at damage time, after the ray has already been traced. Record what each
+    // penetrated layer kept so later hits on the same bullet can consume the residual; a blocked layer stops them.
+    struct ArmorPass {
+        void* entity;
+        float x, y, z;
+        float dx, dy, dz; // incoming bullet direction of this pass, to keep shotgun pellets on separate rays apart
+        float damageKept;
+        float penetrationKept;
+        bool stopped;
     };
-    ShieldLayer shieldLayers[4];
-    int shieldLayerCount = 0;
+    ArmorPass armorPasses[MAX_RECORD];
+    int armorPassCount = 0;
 };
 
 struct Trace {
@@ -285,19 +293,6 @@ struct Trace {
     int capacity = 0;
     Shot* shot = nullptr;
 };
-
-inline Shot::ShieldLayer* ShieldLayerFor(Shot* shot, void* target)
-{
-    if (!shot || !target) {
-        return nullptr;
-    }
-    for (int i = 0; i < shot->shieldLayerCount; ++i) {
-        if (shot->shieldLayers[i].carrier == target) {
-            return &shot->shieldLayers[i];
-        }
-    }
-    return nullptr;
-}
 
 inline const DK2ML_API* g_api = nullptr;
 inline cfg::Settings* g_config = nullptr;
@@ -1312,6 +1307,12 @@ inline std::atomic<long> g_seenCross{0};
 inline std::atomic<long> g_seenDamage{0};
 inline std::atomic<long> g_seenBody{0};
 inline std::atomic<long> g_bodies{0};
+inline std::atomic<long> g_deadBodySeenLogs{0};
+inline std::atomic<long> g_deadBodyHitLogs{0};
+inline std::atomic<long> g_deadBodyRollLogs{0};
+inline std::atomic<long> g_deadBodyExpireLogs{0};
+inline std::atomic<long> g_humanRollLogs{0};
+inline std::atomic<long> g_humanStopLogs{0};
 inline std::atomic<long> g_seenPass{0};
 inline std::atomic<long> g_seenFriendly{0};
 inline std::atomic<long> g_filterFriendly{0};
@@ -1445,7 +1446,7 @@ inline void BreakSurface(void* entity, const g::RaycastResult& hit)
 // Wall-only explosive damage for area-based breaching. Unlike DamageArea_Server::Trigger this deliberately
 // never touches Human_Server: only Wall_Server::TakeDamage receives the crafted DAMAGE_EXPLOSIVE hit.
 inline bool BreakWallOnly(void* wall, const g::Vec3& hitPosition, const g::Vec3& fromPosition,
-                          const g::Vec3& fromDirection)
+                          const g::Vec3& fromDirection, unsigned char* breachDamage = nullptr)
 {
     const bool directWall = g::WallTakeDamage.Resolved();
     if (!g_config || !g_config->breakAction || !wall || (!directWall && !g::EntityTakeDamage.Resolved())) {
@@ -1462,12 +1463,727 @@ inline bool BreakWallOnly(void* wall, const g::Vec3& hitPosition, const g::Vec3&
     dk2ml::At<g::Vec3>(damage, g::Damage_hitPos.Offset()) = hitPosition;
     dk2ml::At<g::Vec3>(damage, g::Damage_fromPos.Offset()) = fromPosition;
     dk2ml::At<g::Vec3>(damage, g::Damage_fromDir.Offset()) = fromDirection;
+    if (breachDamage) {
+        std::memcpy(breachDamage, damage, sizeof damage);
+    }
     if (directWall) {
         g::WallTakeDamage(wall, damage);
     } else {
         g::EntityTakeDamage(wall, damage);
     }
     return true;
+}
+
+constexpr int kMaxWallEdgeSnapshot = 512;
+constexpr float kWallEdgeMirrorSearchRadius = 1.5f;
+constexpr int kMaxWallEdgeMirrorPairs = 1024;
+
+// The extra visible piece is a real runtime WallBrokenEdge and the old debris cleanup would treat its open side as
+// unsupported. Track each original/copy pair so cleanup judges only the original and removes both together.
+struct WallEdgeMirrorPair {
+    void* original = nullptr;
+    void* copy = nullptr;
+    bool originalSeen = false;
+    bool copySeen = false;
+};
+inline WallEdgeMirrorPair g_wallEdgeMirrorPairs[kMaxWallEdgeMirrorPairs];
+inline int g_wallEdgeMirrorPairCount = 0;
+
+inline WallEdgeMirrorPair* FindWallEdgeMirrorPairByOriginal(void* entity)
+{
+    for (int i = 0; i < g_wallEdgeMirrorPairCount; ++i) {
+        if (g_wallEdgeMirrorPairs[i].original == entity) {
+            return &g_wallEdgeMirrorPairs[i];
+        }
+    }
+    return nullptr;
+}
+
+inline WallEdgeMirrorPair* FindWallEdgeMirrorPairByCopy(void* entity)
+{
+    for (int i = 0; i < g_wallEdgeMirrorPairCount; ++i) {
+        if (g_wallEdgeMirrorPairs[i].copy == entity) {
+            return &g_wallEdgeMirrorPairs[i];
+        }
+    }
+    return nullptr;
+}
+
+inline bool RegisterWallEdgeMirrorPair(void* original, void* copy)
+{
+    if (!original || !copy || original == copy) {
+        return false;
+    }
+    if (WallEdgeMirrorPair* existing = FindWallEdgeMirrorPairByOriginal(original)) {
+        existing->copy = copy;
+        return true;
+    }
+    if (FindWallEdgeMirrorPairByCopy(original) || FindWallEdgeMirrorPairByCopy(copy)) {
+        return false;
+    }
+    if (g_wallEdgeMirrorPairCount >= kMaxWallEdgeMirrorPairs) {
+        return false;
+    }
+    WallEdgeMirrorPair& pair = g_wallEdgeMirrorPairs[g_wallEdgeMirrorPairCount++];
+    pair = WallEdgeMirrorPair{};
+    pair.original = original;
+    pair.copy = copy;
+    return true;
+}
+
+// The wall that produced each runtime WallBrokenEdge. This is exact (recorded from the damaged Wall_Server), not
+// inferred from a ray, so cleanup cannot cross into a neighbouring or opposite wall.
+constexpr int kMaxWallEdgeSources = 2048;
+struct WallEdgeSource {
+    void* entity = nullptr;
+    void* wall = nullptr;
+    bool used = false;
+};
+inline WallEdgeSource g_wallEdgeSources[kMaxWallEdgeSources];
+inline int g_wallEdgeSourceCount = 0;
+
+inline WallEdgeSource* FindWallEdgeSource(void* entity)
+{
+    for (int i = 0; i < g_wallEdgeSourceCount; ++i) {
+        if (g_wallEdgeSources[i].entity == entity) {
+            return &g_wallEdgeSources[i];
+        }
+    }
+    return nullptr;
+}
+
+inline void RememberWallEdgeSource(void* entity, void* wall)
+{
+    if (!entity || !wall) {
+        return;
+    }
+    if (WallEdgeSource* existing = FindWallEdgeSource(entity)) {
+        existing->wall = wall;
+        return;
+    }
+    if (g_wallEdgeSourceCount >= kMaxWallEdgeSources) {
+        return;
+    }
+    WallEdgeSource& source = g_wallEdgeSources[g_wallEdgeSourceCount++];
+    source = WallEdgeSource{};
+    source.entity = entity;
+    source.wall = wall;
+}
+
+inline bool IsWallEdgeTemplate(void* entity)
+{
+    const char* name = g::TemplateName(entity);
+    return name && std::strncmp(name, "WallBrokenEdge", 14) == 0;
+}
+
+inline bool IsRuntimeWallEdge(void* entity)
+{
+    return entity && IsWallEdgeTemplate(entity) && g::Entity_createdAfterLoadTime.Resolved() &&
+           g::Entity_createdAfterLoadTime(entity);
+}
+
+// Runtime wall-edge pieces near one damage point. Map-editor pieces are excluded, while the extra back-facing
+// copies created below are runtime pieces and therefore appear in the next snapshot normally.
+inline int CollectWallEdgesNear(const g::Vec3& center, float radius, void** out, int capacity)
+{
+    if (!g::BasicEntity_typeList.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Entity_createdAfterLoadTime.Resolved()) {
+        return -1;
+    }
+    const float r2 = radius * radius;
+    int count = 0;
+    void* list = g::BasicEntity_typeList.Address();
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* node = head ? reinterpret_cast<g::GameNode*>(head->next) : nullptr;
+    for (int guard = 0; node && node != head && guard < 8192; ++guard) {
+        g::GameNode* next = reinterpret_cast<g::GameNode*>(node->next);
+        void* entity = node->owner;
+        node = next;
+        if (!entity || !IsRuntimeWallEdge(entity)) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(entity);
+        const float dx = p.x - center.x;
+        const float dy = p.y - center.y;
+        const float dz = p.z - center.z;
+        if (dx * dx + dy * dy + dz * dz > r2) {
+            continue;
+        }
+        if (count >= capacity) {
+            return -1;
+        }
+        out[count++] = entity;
+    }
+    return count;
+}
+
+inline bool ContainsWallEdge(void** items, int count, void* entity)
+{
+    for (int i = 0; i < count; ++i) {
+        if (items[i] == entity) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The model is one-sided. Check whether this exact position already has a copy rotated 180 degrees around the
+// vertical axis. If not, AddOppositeWallEdge creates one through the game's own runtime-entity entry.
+inline bool HasOppositeWallEdge(void* source)
+{
+    if (!source || !g::BasicEntity_typeList.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Entity_left.Resolved()) {
+        return true;
+    }
+    const g::Vec3 p = g::Entity_origin(source);
+    const g::Vec3 left = g::Entity_left(source);
+    void* list = g::BasicEntity_typeList.Address();
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* node = head ? reinterpret_cast<g::GameNode*>(head->next) : nullptr;
+    for (int guard = 0; node && node != head && guard < 8192; ++guard) {
+        g::GameNode* next = reinterpret_cast<g::GameNode*>(node->next);
+        void* candidate = node->owner;
+        node = next;
+        if (!candidate || candidate == source || !IsWallEdgeTemplate(candidate)) {
+            continue;
+        }
+        const g::Vec3 q = g::Entity_origin(candidate);
+        const float dx = q.x - p.x;
+        const float dy = q.y - p.y;
+        const float dz = q.z - p.z;
+        if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f) {
+            continue;
+        }
+        const g::Vec3 other = g::Entity_left(candidate);
+        if (other.x * left.x + other.y * left.y + other.z * left.z < -0.75f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool AddOppositeWallEdge(void* source)
+{
+    if (!source || !g::g_pGameServer.Resolved() || !g::GameServer_CreateRuntimeEntity.Resolved() ||
+        !g::Entity_Init.Resolved() || !g::Entity_SetTransform.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Entity_left.Resolved() || !g::Entity_up.Resolved() || !g::Entity_forward.Resolved() ||
+        FindWallEdgeMirrorPairByCopy(source)) {
+        return false;
+    }
+    WallEdgeMirrorPair* existingPair = FindWallEdgeMirrorPairByOriginal(source);
+    if (!existingPair && g_wallEdgeMirrorPairCount >= kMaxWallEdgeMirrorPairs) {
+        return false;
+    }
+    void* server = *g::g_pGameServer;
+    const char* name = g::TemplateName(source);
+    if (!server || !name) {
+        return false;
+    }
+    void* entity = g::GameServer_CreateRuntimeEntity(server, name, nullptr);
+    if (!entity) {
+        return false;
+    }
+    g::Entity_Init(entity);
+    const g::Vec3 origin = g::Entity_origin(source);
+    const g::Vec3 left = g::Entity_left(source);
+    const g::Vec3 up = g::Entity_up(source);
+    const g::Vec3 forward = g::Entity_forward(source);
+    const float scale = g::Entity_scale.Resolved() ? g::Entity_scale(source) : 1.0f;
+    g::Matrix3 rotation{};
+    // SetTransform reads the basis vectors from the matrix columns.
+    rotation.m[0] = -left.x;
+    rotation.m[3] = -left.y;
+    rotation.m[6] = -left.z;
+    rotation.m[1] = up.x;
+    rotation.m[4] = up.y;
+    rotation.m[7] = up.z;
+    rotation.m[2] = -forward.x;
+    rotation.m[5] = -forward.y;
+    rotation.m[8] = -forward.z;
+    g::Entity_SetTransform(entity, &origin, &rotation, scale);
+    return RegisterWallEdgeMirrorPair(source, entity);
+}
+
+inline void MirrorNewWallEdges(void* sourceWall, const g::Vec3& hitPosition, void** before, int beforeCount,
+                               int* newCount, int* mirroredCount, int* pairedCount)
+{
+    if (beforeCount < 0 || !g::GameServer_CreateRuntimeEntity.Resolved()) {
+        return;
+    }
+    void* after[kMaxWallEdgeSnapshot] = {};
+    const int afterCount = CollectWallEdgesNear(hitPosition, kWallEdgeMirrorSearchRadius, after, kMaxWallEdgeSnapshot);
+    if (afterCount < 0) {
+        return;
+    }
+    for (int i = 0; i < afterCount; ++i) {
+        void* edge = after[i];
+        if (ContainsWallEdge(before, beforeCount, edge)) {
+            continue;
+        }
+        if (FindWallEdgeMirrorPairByCopy(edge)) {
+            continue;
+        }
+        RememberWallEdgeSource(edge, sourceWall);
+        ++*newCount;
+        if (HasOppositeWallEdge(edge)) {
+            ++*pairedCount;
+            continue;
+        }
+        if (AddOppositeWallEdge(edge)) {
+            ++*mirroredCount;
+        }
+    }
+}
+
+// Every wall hit that can spawn WallBrokenEdge pieces uses this wrapper so any new piece gets its opposite-facing copy.
+inline bool BreakWallAndMirrorEdges(void* wall, const g::Vec3& hitPosition, const g::Vec3& fromPosition,
+                                    const g::Vec3& fromDirection, unsigned char* breachDamage, int* newCount,
+                                    int* mirroredCount, int* pairedCount)
+{
+    void* edgesBefore[kMaxWallEdgeSnapshot] = {};
+    const int edgesBeforeCount =
+        CollectWallEdgesNear(hitPosition, kWallEdgeMirrorSearchRadius, edgesBefore, kMaxWallEdgeSnapshot);
+    if (!BreakWallOnly(wall, hitPosition, fromPosition, fromDirection, breachDamage)) {
+        return false;
+    }
+    MirrorNewWallEdges(wall, hitPosition, edgesBefore, edgesBeforeCount, newCount, mirroredCount, pairedCount);
+    return true;
+}
+
+constexpr int kMaxWallDebrisTargets = 256;
+constexpr float kWallEdgeLeafTolerance = 0.08f;
+
+// A wall-edge cap is current while the wall's own tree still has an endpoint at its break point. The break point is the
+// cap's origin moved back by half the wall width along the cap's local +X (the direction native code offsets the cap
+// into the hole). This uses real wall geometry rather than a ray or a distance guess.
+inline bool WallTreeHasEndpointNear(const g::WallNode* node, int depth, const g::Vec3& origin, const g::Vec3& left,
+                                    const g::Vec3& forward, float scale, float targetX, float targetZ,
+                                    float tolerance2)
+{
+    if (!node || depth > 512) {
+        return false;
+    }
+    int childCount = node->numChildren;
+    if (childCount < 0) {
+        childCount = 0;
+    }
+    if (childCount > 5) {
+        childCount = 5;
+    }
+    // A wall tree can be rooted at one endpoint: that root has one child, not a parent. Both leaf endpoints and
+    // single-child root endpoints are real wall ends/cut boundaries.
+    const bool endpoint = (depth == 0) ? (childCount <= 1) : (childCount == 0);
+    if (endpoint) {
+        const float worldX = origin.x + (left.x * node->p.x + forward.x * node->p.z) * scale;
+        const float worldZ = origin.z + (left.z * node->p.x + forward.z * node->p.z) * scale;
+        const float dx = worldX - targetX;
+        const float dz = worldZ - targetZ;
+        if (dx * dx + dz * dz <= tolerance2) {
+            return true;
+        }
+    }
+    for (int i = 0; i < childCount; ++i) {
+        if (WallTreeHasEndpointNear(node->children[i], depth + 1, origin, left, forward, scale, targetX, targetZ,
+                                    tolerance2)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool WallDebrisStillAtEndpoint(void* debris, void* sourceWall, float wallWidth)
+{
+    if (!g::Wall_tree.Resolved() || !g::Entity_origin.Resolved() || !g::Entity_left.Resolved() ||
+        !g::Entity_forward.Resolved()) {
+        return true;
+    }
+    void* tree = g::Wall_tree(sourceWall);
+    if (!tree) {
+        return false;
+    }
+    const g::WallNodeList* roots = reinterpret_cast<const g::WallNodeList*>(tree);
+    if (!roots->roots || roots->count <= 0) {
+        return false;
+    }
+    const g::Vec3 debrisOrigin = g::Entity_origin(debris);
+    const g::Vec3 debrisLeft = g::Entity_left(debris);
+    const float leftLength = std::sqrt(debrisLeft.x * debrisLeft.x + debrisLeft.z * debrisLeft.z);
+    if (leftLength <= 0.0001f) {
+        return true;
+    }
+    const float halfWidth = wallWidth * 0.5f;
+    const float targetX = debrisOrigin.x - debrisLeft.x / leftLength * halfWidth;
+    const float targetZ = debrisOrigin.z - debrisLeft.z / leftLength * halfWidth;
+    const g::Vec3 origin = g::Entity_origin(sourceWall);
+    const g::Vec3 left = g::Entity_left(sourceWall);
+    const g::Vec3 forward = g::Entity_forward(sourceWall);
+    float scale = g::Entity_scale.Resolved() ? g::Entity_scale(sourceWall) : 1.0f;
+    if (!std::isfinite(scale) || scale <= 0.0001f) {
+        scale = 1.0f;
+    }
+    const float tolerance2 = kWallEdgeLeafTolerance * kWallEdgeLeafTolerance;
+    const int rootCount = std::min(roots->count, 512);
+    for (int i = 0; i < rootCount; ++i) {
+        if (WallTreeHasEndpointNear(roots->roots[i], 0, origin, left, forward, scale, targetX, targetZ, tolerance2)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+constexpr float kWallBreakCapSearchMargin = 0.15f;
+
+inline bool HasWallEdgeCapNear(const g::Vec3& capOrigin, const g::Vec3& localX)
+{
+    if (!g::BasicEntity_typeList.Resolved() || !g::Entity_origin.Resolved() || !g::Entity_left.Resolved()) {
+        return true;
+    }
+    const float radius2 = 0.08f * 0.08f;
+    void* list = g::BasicEntity_typeList.Address();
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* node = head ? reinterpret_cast<g::GameNode*>(head->next) : nullptr;
+    for (int guard = 0; node && node != head && guard < 8192; ++guard) {
+        g::GameNode* next = reinterpret_cast<g::GameNode*>(node->next);
+        void* entity = node->owner;
+        node = next;
+        if (!entity || !IsWallEdgeTemplate(entity)) {
+            continue;
+        }
+        const g::Vec3 p = g::Entity_origin(entity);
+        const float dx = p.x - capOrigin.x;
+        const float dy = p.y - capOrigin.y;
+        const float dz = p.z - capOrigin.z;
+        if (dx * dx + dy * dy + dz * dz > radius2) {
+            continue;
+        }
+        const g::Vec3 left = g::Entity_left(entity);
+        if (left.x * localX.x + left.y * localX.y + left.z * localX.z > 0.75f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline void* CreateWallEdgeCap(void* wall, const g::Vec3& capOrigin, const g::Vec3& localX, const g::Vec3& up)
+{
+    if (!g::g_pGameServer.Resolved() || !g::GameServer_CreateRuntimeEntity.Resolved() ||
+        !g::Entity_Init.Resolved() || !g::Entity_SetTransform.Resolved() || !g::Entity_forward.Resolved()) {
+        return nullptr;
+    }
+    const char* name = g::WallBreakTemplateName(wall);
+    void* server = *g::g_pGameServer;
+    if (!server || !name) {
+        return nullptr;
+    }
+    // Match the native cap basis: local X is the break direction into the hole, local Y is up, local Z = X x Y.
+    g::Vec3 forward{localX.y * up.z - localX.z * up.y, localX.z * up.x - localX.x * up.z,
+                    localX.x * up.y - localX.y * up.x};
+    const float forwardLength = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    if (forwardLength <= 0.0001f) {
+        return nullptr;
+    }
+    forward.x /= forwardLength;
+    forward.y = 0.0f;
+    forward.z /= forwardLength;
+    void* entity = g::GameServer_CreateRuntimeEntity(server, name, nullptr);
+    if (!entity) {
+        return nullptr;
+    }
+    g::Entity_Init(entity);
+    float scale = g::Entity_scale.Resolved() ? g::Entity_scale(entity) : 1.0f;
+    if (!std::isfinite(scale) || scale <= 0.0001f) {
+        scale = 1.0f;
+    }
+    g::Matrix3 rotation{};
+    rotation.m[0] = localX.x;
+    rotation.m[3] = localX.y;
+    rotation.m[6] = localX.z;
+    rotation.m[1] = up.x;
+    rotation.m[4] = up.y;
+    rotation.m[7] = up.z;
+    rotation.m[2] = forward.x;
+    rotation.m[5] = forward.y;
+    rotation.m[8] = forward.z;
+    g::Entity_SetTransform(entity, &capOrigin, &rotation, scale);
+    RememberWallEdgeSource(entity, wall);
+    return entity;
+}
+
+struct WallBreakCapContext {
+    void* wall = nullptr;
+    g::Vec3 origin{};
+    g::Vec3 left{};
+    g::Vec3 forward{};
+    g::Vec3 up{};
+    g::Vec3 center{};
+    float scale = 1.0f;
+    float halfWidth = 0.0f;
+    float maxDistance2 = 0.0f;
+};
+
+inline int EnsureWallTreeBreakCaps(const g::WallNode* node, int depth, const WallBreakCapContext& ctx)
+{
+    if (!node || depth > 512) {
+        return 0;
+    }
+    int childCount = node->numChildren;
+    if (childCount < 0) {
+        childCount = 0;
+    }
+    if (childCount > 5) {
+        childCount = 5;
+    }
+    // An endpoint is a leaf (parent, no children), or a root with one child (the root itself is one end of the
+    // polyline). A root with no children has no usable direction and cannot be extended.
+    const g::WallNode* interior = nullptr;
+    if (depth == 0) {
+        if (childCount == 1) {
+            interior = node->children[0];
+        }
+    } else if (childCount == 0) {
+        interior = node->parent;
+    }
+    int created = 0;
+    if (interior) {
+        const float endpointX = ctx.origin.x + (ctx.left.x * node->p.x + ctx.forward.x * node->p.z) * ctx.scale;
+        const float endpointZ = ctx.origin.z + (ctx.left.z * node->p.x + ctx.forward.z * node->p.z) * ctx.scale;
+        const float dx = endpointX - ctx.center.x;
+        const float dz = endpointZ - ctx.center.z;
+        if (dx * dx + dz * dz <= ctx.maxDistance2) {
+            const float localDx = node->p.x - interior->p.x;
+            const float localDz = node->p.z - interior->p.z;
+            g::Vec3 localX{ctx.left.x * localDx + ctx.forward.x * localDz, 0.0f,
+                           ctx.left.z * localDx + ctx.forward.z * localDz};
+            const float length = std::sqrt(localX.x * localX.x + localX.z * localX.z);
+            if (length > 0.0001f) {
+                localX.x /= length;
+                localX.z /= length;
+                const float toCenterX = ctx.center.x - endpointX;
+                const float toCenterZ = ctx.center.z - endpointZ;
+                const float toCenterLength = std::sqrt(toCenterX * toCenterX + toCenterZ * toCenterZ);
+                if (toCenterLength <= 0.0001f ||
+                    (localX.x * toCenterX + localX.z * toCenterZ) / toCenterLength >= 0.35f) {
+                    const g::Vec3 capOrigin{endpointX + localX.x * ctx.halfWidth, ctx.origin.y,
+                                            endpointZ + localX.z * ctx.halfWidth};
+                    if (!HasWallEdgeCapNear(capOrigin, localX)) {
+                        void* cap = CreateWallEdgeCap(ctx.wall, capOrigin, localX, ctx.up);
+                        if (cap) {
+                            if (!HasOppositeWallEdge(cap)) {
+                                AddOppositeWallEdge(cap);
+                            }
+                            ++created;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (int i = 0; i < childCount; ++i) {
+        created += EnsureWallTreeBreakCaps(node->children[i], depth + 1, ctx);
+    }
+    return created;
+}
+
+inline int EnsureWallBreakEdges(void* wall, const g::Vec3& breachCenter, float breachRadius)
+{
+    if (!wall || !IsWallEntity(wall) || !g::Wall_tree.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Entity_left.Resolved() || !g::Entity_forward.Resolved() || !g::Entity_pTemplate.Resolved()) {
+        return 0;
+    }
+    void* tree = g::Wall_tree(wall);
+    if (!tree) {
+        return 0;
+    }
+    const g::WallNodeList* roots = reinterpret_cast<const g::WallNodeList*>(tree);
+    if (!roots->roots || roots->count <= 0) {
+        return 0;
+    }
+    void* wallTemplate = g::Entity_pTemplate(wall);
+    if (!wallTemplate || !g::WallBreakTemplateName(wall)) {
+        return 0;
+    }
+    const float wallWidth = g::WallTemplate_width.Resolved()
+                                ? g::WallTemplate_width(wallTemplate)
+                                : dk2ml::At<float>(wallTemplate, 0x100);
+    if (!std::isfinite(wallWidth) || wallWidth <= 0.0001f) {
+        return 0;
+    }
+    WallBreakCapContext ctx;
+    ctx.wall = wall;
+    ctx.origin = g::Entity_origin(wall);
+    ctx.left = g::Entity_left(wall);
+    ctx.forward = g::Entity_forward(wall);
+    ctx.up = g::Entity_up.Resolved() ? g::Entity_up(wall) : g::Vec3{0.0f, 1.0f, 0.0f};
+    ctx.center = breachCenter;
+    ctx.scale = g::Entity_scale.Resolved() ? g::Entity_scale(wall) : 1.0f;
+    if (!std::isfinite(ctx.scale) || ctx.scale <= 0.0001f) {
+        ctx.scale = 1.0f;
+    }
+    ctx.halfWidth = wallWidth * 0.5f;
+    const float reach = breachRadius + kWallBreakCapSearchMargin;
+    ctx.maxDistance2 = reach * reach;
+    int created = 0;
+    const int rootCount = std::min(roots->count, 512);
+    for (int i = 0; i < rootCount; ++i) {
+        created += EnsureWallTreeBreakCaps(roots->roots[i], 0, ctx);
+    }
+    return created;
+}
+
+inline bool AddWallDebrisTarget(void* entity, void** targets, int* targetCount)
+{
+    if (!entity) {
+        return false;
+    }
+    for (int i = 0; i < *targetCount; ++i) {
+        if (targets[i] == entity) {
+            return true;
+        }
+    }
+    if (*targetCount >= kMaxWallDebrisTargets) {
+        return false;
+    }
+    targets[(*targetCount)++] = entity;
+    return true;
+}
+
+inline bool IsCleanupWallTarget(void* wall, void** wallTargets, int wallTargetCount)
+{
+    if (!wall) {
+        return false;
+    }
+    for (int i = 0; i < wallTargetCount; ++i) {
+        if (wallTargets[i] == wall) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline void CleanupUnsupportedWallDebris(const unsigned char* damage, const g::Vec3& breachCenter, float breachRadius,
+                                         void** wallTargets, int wallTargetCount, int* checked, int* unsupported,
+                                         int* damaged)
+{
+    *checked = 0;
+    *unsupported = 0;
+    *damaged = 0;
+    if (!g_config || !g_config->breakAction || !g::BasicEntity_typeList.Resolved() ||
+        !g::Entity_origin.Resolved() || !g::Entity_createdAfterLoadTime.Resolved() ||
+        !g::EntityTakeDamage.Resolved() || !damage) {
+        return;
+    }
+    for (int i = 0; i < g_wallEdgeMirrorPairCount; ++i) {
+        g_wallEdgeMirrorPairs[i].originalSeen = false;
+        g_wallEdgeMirrorPairs[i].copySeen = false;
+    }
+    for (int i = 0; i < g_wallEdgeSourceCount; ++i) {
+        g_wallEdgeSources[i].used = false;
+    }
+    const float breachRadius2 = breachRadius * breachRadius;
+    void* targets[kMaxWallDebrisTargets] = {};
+    int targetCount = 0;
+    void* list = g::BasicEntity_typeList.Address();
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* node = head ? reinterpret_cast<g::GameNode*>(head->next) : nullptr;
+    for (int guard = 0; node && node != head && guard < 8192; ++guard) {
+        g::GameNode* next = reinterpret_cast<g::GameNode*>(node->next);
+        void* entity = node->owner;
+        node = next;
+        if (!entity || !IsRuntimeWallEdge(entity)) {
+            continue;
+        }
+        ++*checked;
+        if (WallEdgeSource* source = FindWallEdgeSource(entity)) {
+            source->used = true;
+        }
+        if (WallEdgeMirrorPair* copyPair = FindWallEdgeMirrorPairByCopy(entity)) {
+            // The copy exists only to show the back face; its original owns the cleanup decision.
+            copyPair->copySeen = true;
+            continue;
+        }
+        WallEdgeMirrorPair* originalPair = FindWallEdgeMirrorPairByOriginal(entity);
+        if (originalPair) {
+            originalPair->originalSeen = true;
+        }
+        // Only pieces inside this breach are candidates for cleanup. A cap at the opposite, still-valid boundary can
+        // have an origin just outside the new breach circle; it must not be touched merely because the hole reached
+        // closer to it. Horizontal distance is used because the hit position is at chest height while the piece origin
+        // is at floor height.
+        const g::Vec3 piecePosition = g::Entity_origin(entity);
+        const float pieceDx = piecePosition.x - breachCenter.x;
+        const float pieceDz = piecePosition.z - breachCenter.z;
+        const bool inBreach = pieceDx * pieceDx + pieceDz * pieceDz <= breachRadius2;
+        if (!inBreach) {
+            continue;
+        }
+        WallEdgeSource* source = FindWallEdgeSource(entity);
+        if (!source || !source->wall ||
+            !IsCleanupWallTarget(source->wall, wallTargets, wallTargetCount)) {
+            continue;
+        }
+        bool stillAtCurrentLeaf = true;
+        if (!IsWallEntity(source->wall)) {
+            stillAtCurrentLeaf = false;
+        } else {
+            void* wallTemplate = g::Entity_pTemplate.Resolved() ? g::Entity_pTemplate(source->wall) : nullptr;
+            if (!wallTemplate) {
+                // Preserve when the wall geometry cannot be inspected.
+                continue;
+            }
+            const float wallWidth = g::WallTemplate_width.Resolved()
+                                        ? g::WallTemplate_width(wallTemplate)
+                                        : dk2ml::At<float>(wallTemplate, 0x100);
+            if (!std::isfinite(wallWidth) || wallWidth <= 0.0001f) {
+                continue;
+            }
+            stillAtCurrentLeaf = WallDebrisStillAtEndpoint(entity, source->wall, wallWidth);
+        }
+        if (stillAtCurrentLeaf) {
+            continue;
+        }
+        ++*unsupported;
+        if (AddWallDebrisTarget(entity, targets, &targetCount) && originalPair && originalPair->copy) {
+            // The visible back-face copy belongs to this original and must leave with it.
+            AddWallDebrisTarget(originalPair->copy, targets, &targetCount);
+        }
+    }
+    int keptPairs = 0;
+    for (int i = 0; i < g_wallEdgeMirrorPairCount; ++i) {
+        WallEdgeMirrorPair& pair = g_wallEdgeMirrorPairs[i];
+        bool keep = pair.copySeen && pair.originalSeen;
+        if (pair.copySeen && !pair.originalSeen) {
+            // The original is gone (for example destroyed by the game). Do not leave an orphaned back-face copy.
+            if (AddWallDebrisTarget(pair.copy, targets, &targetCount)) {
+                ++*unsupported;
+                keep = false;
+            } else {
+                // The target list is full; keep the pair so the next cleanup can retry instead of orphaning the copy.
+                keep = true;
+            }
+        }
+        if (keep && keptPairs != i) {
+            g_wallEdgeMirrorPairs[keptPairs] = pair;
+        }
+        if (keep) {
+            ++keptPairs;
+        }
+    }
+    g_wallEdgeMirrorPairCount = keptPairs;
+    int keptSources = 0;
+    for (int i = 0; i < g_wallEdgeSourceCount; ++i) {
+        if (!g_wallEdgeSources[i].used) {
+            continue;
+        }
+        if (keptSources != i) {
+            g_wallEdgeSources[keptSources] = g_wallEdgeSources[i];
+        }
+        ++keptSources;
+    }
+    g_wallEdgeSourceCount = keptSources;
+    for (int i = 0; i < targetCount; ++i) {
+        g::EntityTakeDamage(targets[i], damage);
+        ++*damaged;
+    }
 }
 
 inline void RemoveWallBreachRegionsNear(const g::Vec3& center, float radius)
@@ -1488,7 +2204,8 @@ inline void RemoveWallBreachRegionsNear(const g::Vec3& center, float radius)
     g_wallBreachCount = kept;
 }
 
-inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
+inline void TriggerWallBreachBurst(const WallBreachRegion& fired, void* collisionWorld,
+                                   const g::RaycastParams& rayParams)
 {
     if (!g_config || !fired.entity) {
         return;
@@ -1530,6 +2247,12 @@ inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
         }
     }
     int applied = 0;
+    int filledWallEdges = 0;
+    unsigned char triggerWallDamage[104] = {};
+    bool triggerWallDamaged = false;
+    int newWallEdges = 0;
+    int mirroredWallEdges = 0;
+    int pairedWallEdges = 0;
     for (int i = 0; i < targetCount; ++i) {
         void* wall = targets[i];
         if (!IsWallEntity(wall)) {
@@ -1546,9 +2269,22 @@ inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
                 fromDir = g::Vec3{d.x / len, d.y / len, d.z / len};
             }
         }
-        if (BreakWallOnly(wall, hitPos, fired.center, fromDir)) {
+        const bool triggerWall = wall == fired.entity;
+        if (BreakWallAndMirrorEdges(wall, hitPos, fired.center, fromDir, triggerWall ? triggerWallDamage : nullptr,
+                                    &newWallEdges, &mirroredWallEdges, &pairedWallEdges)) {
+            if (triggerWall) {
+                triggerWallDamaged = true;
+            }
+            filledWallEdges += EnsureWallBreakEdges(wall, hitPos, blastRadius);
             ++applied;
         }
+    }
+    int debrisChecked = 0;
+    int debrisUnsupported = 0;
+    int debrisDamaged = 0;
+    if (triggerWallDamaged) {
+        CleanupUnsupportedWallDebris(triggerWallDamage, fired.center, blastRadius, targets, targetCount,
+                                     &debrisChecked, &debrisUnsupported, &debrisDamaged);
     }
     RemoveWallBreachRegionsNear(fired.center, blastRadius + regionRadius);
     const long burst = g_wallBreachBursts.fetch_add(1);
@@ -1560,11 +2296,21 @@ inline void TriggerWallBreachBurst(const WallBreachRegion& fired)
                    static_cast<float>(g_config->wallBreakRadiusCm) * 0.01f,
                    IsWallEntity(fired.entity) ? 1 : 0, g::WallTakeDamage.Resolved() ? 1 : 0,
                    g::EntityTakeDamage.Resolved() ? 1 : 0, g::Damage_radius.Resolved() ? 1 : 0);
+        g_api->Log("wall edge mirror: %d new, %d mirrored, %d already paired, createFn %d initFn %d transformFn %d",
+                   newWallEdges, mirroredWallEdges, pairedWallEdges,
+                   g::GameServer_CreateRuntimeEntity.Resolved() ? 1 : 0, g::Entity_Init.Resolved() ? 1 : 0,
+                   g::Entity_SetTransform.Resolved() ? 1 : 0);
+        g_api->Log("wall edge fill: %d missing cap(s) added, breakNameFn %d",
+                   filledWallEdges, g::WallTemplate_breakTemplate.Resolved() ? 1 : 0);
+        g_api->Log("wall debris support: %d runtime checked, %d unsupported, %d blast-hit, world %d rayFn %d afterLoadFn %d leftFn %d",
+                   debrisChecked, debrisUnsupported, debrisDamaged, collisionWorld ? 1 : 0,
+                   g::Raycast.Resolved() ? 1 : 0, g::Entity_createdAfterLoadTime.Resolved() ? 1 : 0,
+                   g::Entity_left.Resolved() ? 1 : 0);
     }
 }
 
 inline bool RecordWallBreachHit(void* entity, const g::Vec3& point, g::Vec3 hitNormal, int caliber, int threshold,
-                                const char* surfaceName)
+                                const char* surfaceName, void* collisionWorld, const g::RaycastParams& rayParams)
 {
     if (!g_config || !entity || threshold <= 0) {
         return false;
@@ -1635,7 +2381,7 @@ inline bool RecordWallBreachHit(void* entity, const g::Vec3& point, g::Vec3 hitN
                    surfaceName ? surfaceName : "?", fired.progress, fired.hits, regionRadius * 100.0f,
                    g_config->calibers[caliber].name.c_str(), threshold);
     }
-    TriggerWallBreachBurst(fired);
+    TriggerWallBreachBurst(fired, collisionWorld, rayParams);
     return true;
 }
 
@@ -1996,6 +2742,11 @@ inline int SpawnFxPre(DK2ML_Regs* regs, void*)
     return DK2ML_CALL_ORIGINAL;
 }
 
+inline bool IsBlockingForShot(const g::RaycastResult& hit, const Shot* shot);
+inline void UpdateDeadBodyBlocks();
+inline int InjectDeadBodyHits(Trace& trace, int count);
+inline void RecordHumanStop(const g::Vec3& origin, const g::Vec3& dir, float distance, void* entity);
+
 // Always-on report of the first few bullet hit lists: it answers "why did this shot not cross anything".
 inline void TraceReport(Trace& trace, int count, const char* reason)
 {
@@ -2011,7 +2762,7 @@ inline void TraceReport(Trace& trace, int count, const char* reason)
     for (int i = 0; i < count && i < 4; ++i) {
         const char* name = g::TemplateName(trace.out[i].entity);
         g_api->Log("  hit%d d=%.2f blocking=%d flags=0x%x template=%s material=%d", i, trace.out[i].distance,
-                   g::IsBlocking(trace.out[i]) ? 1 : 0,
+                   IsBlockingForShot(trace.out[i], trace.shot) ? 1 : 0,
                    trace.out[i].entity ? g::CollisionFlags(trace.out[i].entity) : 0u, name ? name : "<none>",
                    g_config ? g_config->SurfaceMaterial(name) : -9);
     }
@@ -2021,7 +2772,6 @@ inline thread_local Shot g_shots[MAX_SHOTS];
 inline thread_local int g_shotDepth = 0;
 inline thread_local Trace g_traces[MAX_SHOTS];
 inline thread_local int g_traceDepth = 0;
-inline thread_local int g_probing = 0;
 
 inline uint32_t NextRandom()
 {
@@ -2080,11 +2830,63 @@ inline bool ValidHits(const g::RaycastResult* hits, int count, int capacity, flo
     return true;
 }
 
-inline int FirstBlocking(const g::RaycastResult* hits, int count)
+inline bool IsDoorEntity(void* entity);
+inline bool DoorIsClosed(void* door);
+inline std::atomic<long> g_openDoorSurfaceLogs{0};
+
+// The door's authored <PhysicalParams solid="...">, not its current state-cleared collision flags. A grille gate with
+// solid="false" never blocked bullets when closed and must not start blocking them just because it opened.
+inline bool DoorTemplateBlocksBullets(void* entity)
+{
+    if (!entity || !g::Entity_pTemplate.Resolved() || !g::EntityTemplate_physicalParams.Resolved() ||
+        !g::PhysicalParams_collisionFlags.Resolved()) {
+        return false;
+    }
+    void* templ = g::Entity_pTemplate(entity);
+    if (!templ) {
+        return false;
+    }
+    const int32_t paramsAt = g::EntityTemplate_physicalParams.Offset();
+    const int32_t flagsAt = g::PhysicalParams_collisionFlags.Offset();
+    if (paramsAt < 0 || flagsAt < 0) {
+        return false;
+    }
+    return (dk2ml::At<uint32_t>(templ, paramsAt + flagsAt) & g::SolidFlag()) != 0;
+}
+
+// An open door keeps its collision shape at the swung pose but the game clears COL_SOLID, so the native filter returns
+// it as a touch hit. For FHB's bullet path only, promote that touch to a blocking surface only when the door's
+// authored collision flags say it blocked bullets while closed. This leaves the native collision flags, door state
+// and OVERPRESSURE's physics untouched.
+inline bool IsOpenDoorBulletSurface(void* entity)
+{
+    if (!entity || !g::Door_typeList.Resolved() || !g::Door_state.Resolved() || !g::DoorClosed.Resolved()) {
+        return false;
+    }
+    return IsDoorEntity(entity) && !DoorIsClosed(entity) && DoorTemplateBlocksBullets(entity);
+}
+
+inline bool IsBlockingForShot(const g::RaycastResult& hit, const Shot* shot)
+{
+    if (g::IsBlocking(hit)) {
+        return true;
+    }
+    if (!shot || !shot->bullet || !IsOpenDoorBulletSurface(hit.entity)) {
+        return false;
+    }
+    if (g_api && g_openDoorSurfaceLogs.fetch_add(1) < 8) {
+        const char* name = g::TemplateName(hit.entity);
+        g_api->Log("open door bullet hit: %s state=%d flags=0x%x at %.2f m", name ? name : "?",
+                   static_cast<int>(g::Door_state(hit.entity)), g::CollisionFlags(hit.entity), hit.distance);
+    }
+    return true;
+}
+
+inline int FirstBlocking(const g::RaycastResult* hits, int count, const Shot* shot)
 {
     int best = -1;
     for (int i = 0; i < count; ++i) {
-        if (!g::IsBlocking(hits[i])) {
+        if (!IsBlockingForShot(hits[i], shot)) {
             continue;
         }
         if (best < 0 || hits[i].distance < hits[best].distance) {
@@ -2185,6 +2987,25 @@ inline float FactorAt(const Shot* shot, float distance)
     return factor;
 }
 
+// Ends the hit list at `keep`: the surface/body at the end was not penetrated, so nothing behind it may be processed
+// by the game (damage, hit effects or sounds). The tail is zeroed because the engine may still walk the old entries.
+inline void EndTraceAt(Trace& trace, int* count, int keep)
+{
+    if (!count || !trace.out) {
+        return;
+    }
+    if (keep < 0) {
+        keep = 0;
+    }
+    if (keep > *count) {
+        keep = *count;
+    }
+    for (int j = keep; j < *count; ++j) {
+        trace.out[j] = g::RaycastResult{};
+    }
+    *count = keep;
+}
+
 // Traces onwards just past `anchor` and merges what it finds into trace.out. The pierced entity's own far faces are
 // skipped; a later entry face of the same entity (one wall entity can describe several rooms) stays in the list and
 // counts as the next obstacle.
@@ -2202,7 +3023,7 @@ inline bool PassWall(Trace& trace, int* countOut, int anchor, g::Vec3* exitPoint
         if (i == anchor || trace.out[i].distance > entry.distance) {
             continue;
         }
-        if (g::IsBlocking(trace.out[i])) {
+        if (IsBlockingForShot(trace.out[i], trace.shot)) {
             // A blocking hit within a few centimetres is the same obstacle: a double gate's second leaf, or the two
             // faces of one thick door. Only a blocker clearly in front of the surface cancels the trace.
             if (entry.distance - trace.out[i].distance > 0.05f) {
@@ -2258,7 +3079,7 @@ inline bool PassWall(Trace& trace, int* countOut, int anchor, g::Vec3* exitPoint
         // Still inside the same surface? Then start further out.
         bool inside = false;
         for (int i = 0; i < found; ++i) {
-            if (tail[i].entity != entry.entity || !g::IsBlocking(tail[i])) {
+            if (tail[i].entity != entry.entity || !IsBlockingForShot(tail[i], trace.shot)) {
                 continue;
             }
             const float facing = tail[i].normal.x * next.unitDir.x + tail[i].normal.y * next.unitDir.y +
@@ -2276,7 +3097,7 @@ inline bool PassWall(Trace& trace, int* countOut, int anchor, g::Vec3* exitPoint
         int outCount = prefixCount;
         std::memcpy(merged, prefix, static_cast<size_t>(prefixCount) * sizeof(g::RaycastResult));
         for (int i = 0; i < found; ++i) {
-            if (tail[i].entity && !g::IsBlocking(tail[i])) {
+            if (tail[i].entity && !IsBlockingForShot(tail[i], trace.shot)) {
                 bool known = false;
                 for (int j = 0; j < outCount; ++j) {
                     if (merged[j].entity == tail[i].entity) {
@@ -2314,8 +3135,6 @@ inline bool PassWall(Trace& trace, int* countOut, int anchor, g::Vec3* exitPoint
     return false;
 }
 
-// The shield's piercing protection level, or -1 when the human is not holding a shield. Three protection arcs are
-// stored; the strongest one is used.
 inline bool IsStunned(void* human)
 {
     if (!human || !g::Human_stunnedUntil.Resolved() || !g::GameCommon_gameTime.Resolved() ||
@@ -2416,51 +3235,6 @@ inline bool IsBeingControlled(void* human)
     const char* name =
         behavior ? dk2ml::At<const char*>(behavior, g::HashedString_pString.Offset()) : nullptr;
     return name && std::strcmp(name, "BeingControlled") == 0;
-}
-
-inline int ShieldProtection(void* human)
-{
-    if (!human || !g::Equipment_template.Resolved() || !g::EquipmentTemplate_type.Resolved()) {
-        return -1;
-    }
-    int best = -1;
-    auto consider = [&](void* item) {
-        if (!item) {
-            return;
-        }
-        void* tmpl = dk2ml::At<void*>(item, g::Equipment_template.Offset());
-        if (!tmpl) {
-            return;
-        }
-        if (dk2ml::At<int32_t>(tmpl, g::EquipmentTemplate_type.Offset()) != g::EquipmentTypeShield) {
-            return;
-        }
-        if (best < 0) {
-            best = 0;
-        }
-        if (!g::Armor_protectionArcs.Resolved()) {
-            return;
-        }
-        const size_t arcs = g::Armor_protectionArcs.Offset();
-        for (int arc = 0; arc < 3; ++arc) {
-            const int level = dk2ml::At<int32_t>(tmpl, arcs + static_cast<size_t>(arc) * 12 + 8);
-            if (level > best) {
-                best = level;
-            }
-        }
-    };
-    // A shield operator can fire a pistol while the shield stays equipped; other mods keep the shield in the
-    // inventory instead. Cover both layouts.
-    if (g::Human_equipped.Resolved()) {
-        consider(dk2ml::At<void*>(human, g::Human_equipped.Offset()));
-    }
-    if (g::Human_inventory.Resolved()) {
-        const size_t inventory = g::Human_inventory.Offset();
-        for (int slot = 0; slot < 27; ++slot) {
-            consider(dk2ml::At<void*>(human, inventory + static_cast<size_t>(slot) * 8));
-        }
-    }
-    return best > 0 ? best : -1;
 }
 
 // Strongest piercing protection level of the body armour in the human's inventory, or -1 when it has none.
@@ -2730,6 +3504,43 @@ inline ArmorArc SelectTorsoArc(void* human, const g::Vec3& shotDirection, bool u
     }
     for (const ArmorArc& arc : arcs) {
         if (arc.valid && arc.degrees >= 360.0f) {
+            return arc;
+        }
+    }
+    return ArmorArc{};
+}
+
+// Native Armor::TakeDamage has already selected the shield's protection arc and rolled its coveragePercent.
+// FHB only needs the matching arc's piercing protection level for its own penetration roll: do not roll
+// coverage once more. Mirror the caller's aim direction and incoming direction so the selected arc matches the
+// native decision (first authored arc whose half-angle contains the impact).
+inline ArmorArc SelectShieldArc(void* shield, void* human, const g::Vec3& shotDirection)
+{
+    ArmorArc arcs[3];
+    void* tmpl = EquipmentTemplateOf(shield);
+    if (!human || !tmpl || !g::Human_aimDirection.Resolved()) {
+        return ArmorArc{};
+    }
+    for (int i = 0; i < 3; ++i) {
+        arcs[i] = ReadArmorArc(tmpl, i);
+    }
+
+    const g::Vec3 facing = g::Human_aimDirection(human).current;
+    const float fx = facing.x;
+    const float fz = facing.z;
+    const float ix = -shotDirection.x;
+    const float iz = -shotDirection.z;
+    const float fl = std::sqrt(fx * fx + fz * fz);
+    const float il = std::sqrt(ix * ix + iz * iz);
+    if (fl < 0.001f || il < 0.001f) {
+        return ArmorArc{};
+    }
+
+    float dot = (fx * ix + fz * iz) / (fl * il);
+    dot = dot < -1.0f ? -1.0f : (dot > 1.0f ? 1.0f : dot);
+    const float angle = std::acos(dot) * 57.2957795f;
+    for (const ArmorArc& arc : arcs) {
+        if (arc.valid && (arc.degrees >= 360.0f || angle <= arc.degrees * 0.5f)) {
             return arc;
         }
     }
@@ -3613,7 +4424,7 @@ inline void PlayNearMisses(Shot* shot, Trace& trace, int count)
     }
     float pathLength = trace.params.distance;
     for (int i = 0; i < count; ++i) {
-        if (g::IsBlocking(trace.out[i])) {
+        if (IsBlockingForShot(trace.out[i], shot)) {
             pathLength = trace.out[i].distance;
             break;
         }
@@ -3982,7 +4793,7 @@ inline bool SupportLineClear(Trace& trace, void* from, void* to, float distance)
             h.distance >= distance - 0.05f) {
             continue;
         }
-        if (g::IsBlocking(h)) {
+        if (IsBlockingForShot(h, trace.shot)) {
             return false;
         }
     }
@@ -4151,12 +4962,6 @@ inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g:
     const float penetrationFraction = std::max(0.0f, std::min(2.0f, g_config->ricochetPenetrationFraction));
     const float basePen = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
     const float bounceAp = basePen * penetrationFraction;
-    if (g_config->shieldBlocks && g_config->armorEnabled) {
-        const int shield = ShieldProtection(hit.entity);
-        if (shield >= 0 && bounceAp <= static_cast<float>(shield)) {
-            return;
-        }
-    }
     float amount = static_cast<float>(g_config->ricochetDamageBase);
     const float bulletDamage = g::AmmoDamageAt(shot->ammo, hit.distance);
     if (bulletDamage > 0.0f) {
@@ -4296,7 +5101,7 @@ inline void Apply(Trace& trace, int* count)
             : 1.0f;
 
     for (int depth = 0; depth < limit; ++depth) {
-        const int index = FirstBlocking(trace.out, *count);
+        const int index = FirstBlocking(trace.out, *count, shot);
         if (index < 0) {
             TraceReport(trace, *count, "no blocking hit");
             break;
@@ -4399,7 +5204,7 @@ inline void Apply(Trace& trace, int* count)
                             if (shot->tracerTemplate && g_config->ricochetTracer) {
                                 float tracerDistance = params.distance;
                                 for (int k = 0; k < found; ++k) {
-                                    if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
+                                    if (bounceHits[k].entity && IsBlockingForShot(bounceHits[k], shot)) {
                                         tracerDistance = bounceHits[k].distance;
                                         break;
                                     }
@@ -4420,7 +5225,7 @@ inline void Apply(Trace& trace, int* count)
                                     ApplyRicochetHumanDamage(shot, bPoint, bounced, bounceHits[b]);
                                     break;
                                 }
-                                if (g::IsBlocking(bounceHits[b])) {
+                                if (IsBlockingForShot(bounceHits[b], shot)) {
                                     // The bounce ray is simulated separately, so this is the only visual feedback at
                                     // the far point where the reflected bullet stops.
                                     PushStoppedImpactFx(bounceHits[b].position, bounceHits[b].normal, bounced,
@@ -4539,7 +5344,7 @@ inline void Apply(Trace& trace, int* count)
                         if (shot->tracerTemplate && g_config->ricochetTracer) {
                             float tracerDistance = params.distance;
                             for (int k = 0; k < found; ++k) {
-                                if (bounceHits[k].entity && g::IsBlocking(bounceHits[k])) {
+                                if (bounceHits[k].entity && IsBlockingForShot(bounceHits[k], shot)) {
                                     tracerDistance = bounceHits[k].distance;
                                     break;
                                 }
@@ -4563,7 +5368,7 @@ inline void Apply(Trace& trace, int* count)
                                 ApplyRicochetHumanDamage(shot, point, bounced, bounceHits[i]);
                                 break;
                             }
-                            if (g::IsBlocking(bounceHits[i])) {
+                            if (IsBlockingForShot(bounceHits[i], shot)) {
                                 // The bounce ray is simulated separately, so this is the only visual feedback at the
                                 // far point where the reflected bullet stops.
                                 PushStoppedImpactFx(bounceHits[i].position, bounceHits[i].normal, bounced,
@@ -4608,7 +5413,7 @@ inline void Apply(Trace& trace, int* count)
         // The old immediate per-wall counter was removed because disabling wall breaching used to fall back to it.
         if (material == cfg::MAT_WALL && g_config->breakWalls && g_config->wallBreachArea && wallBreak > 0) {
             RecordWallBreachHit(surface, trace.out[index].position, trace.out[index].normal, shot->caliber,
-                                wallBreak, name);
+                                wallBreak, name, trace.world, trace.params);
         }
         if (chance <= 0) {
             // Keep the mod's single-burst entry effect in addition to the native center hit particles.
@@ -4647,6 +5452,9 @@ inline void Apply(Trace& trace, int* count)
             PlayMaterialSound(material, entryPoint, afterHuman);
             break;
         }
+        // PassWall re-traced the tail with the game's raycast, which never returns dead humans: put the recently dead
+        // bodies behind the crossed surface back into the hit list.
+        *count = InjectDeadBodyHits(trace, *count);
         // Visible effect on both faces of the surface, using the game's own hit particles.
         if (entryNormal.x * direction.x + entryNormal.y * direction.y + entryNormal.z * direction.z > 0.0f) {
             entryNormal.x = -entryNormal.x;
@@ -4707,76 +5515,34 @@ inline void Apply(Trace& trace, int* count)
             // Only a human has an inventory at the human offsets: check the material first, otherwise reading the
             // equipped item on a wall or a prop would walk past the end of the object.
             if (settings.SurfaceMaterial(name) != cfg::MAT_HUMAN) {
-                if (g::IsBlocking(hit)) {
+                if (IsBlockingForShot(hit, shot)) {
                     break; // a surface ends the line
                 }
                 continue;
             }
-            if (!shot->hitEnemy && shot->crossed > 0 && g::Human_humanType.Resolved() &&
+            const bool deadBody = g::Entity_health.Resolved() && !(g::Entity_health(hit.entity) > 0.0f);
+            if (!shot->hitEnemy && shot->crossed > 0 && g::Human_humanType.Resolved() && !deadBody &&
                 g::Human_humanType(hit.entity) == 1) {
                 shot->hitEnemy = hit.entity;
                 shot->hitEnemyPos = hit.position;
             }
-            if (g_config->shieldBlocks && g_config->armorEnabled) {
-                const int shield = ShieldProtection(hit.entity);
-                if (shield > 0) {
-                    const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
-                    if (g_config->armorEnabled && Enabled()) {
-                        const float referenceMax = ArmorReferenceMax(false);
-                        const float roll = static_cast<float>(NextRandom()) / 4294967296.0f;
-                        const ArmorOutcome shieldOutcome =
-                            EvaluateArmor(static_cast<float>(shield), ap, 1.0f, 1.0f, referenceMax, false,
-                                          roll, settings);
-                        if (!shieldOutcome.penetrated) {
-                            // A blocked shot stops at the shield and deals no armour-style blunt damage.
-                            if ((g_config->debug || g_config->armorDebugLog) && g_api) {
-                                g_api->Log("shield BLOCK: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f",
-                                           name ? name : "?", static_cast<float>(shield), ap, ap - shield,
-                                           shieldOutcome.probability, roll);
-                            }
-                            RecordShieldHit(hit.entity, hit.position, shot->owner, shield);
-                            hit.blocking = true;
-                            *count = i + 1;
-                            break;
-                        }
-                        if (shot->shieldLayerCount < 4) {
-                            Shot::ShieldLayer& layer = shot->shieldLayers[shot->shieldLayerCount++];
-                            layer = Shot::ShieldLayer{};
-                            layer.carrier = hit.entity;
-                            layer.penetrated = true;
-                            layer.reduction = shieldOutcome.reduction;
-                            layer.threshold = static_cast<float>(shield);
-                            layer.pen = ap;
-                            layer.referenceMax = referenceMax;
-                            layer.probability = shieldOutcome.probability;
-                            layer.roll = roll;
-                        }
-                        // The shield is penetrated: continue to body/helmet armour for the second calculation.
-                    } else if (ap <= static_cast<float>(shield)) {
-                        // Remember where the shield was hit: the client damage path checks the line of fire against it.
-                        RecordShieldHit(hit.entity, hit.position, shot->owner, shield);
-                        hit.blocking = true; // the shield ends the line for both count- and blocking-based consumers
-                        *count = i + 1; // the shield ends the line: nothing behind it can be hit
-                        break; // the shield stops the bullet (equal protection counts)
-                    }
-                    // The round beats the shield's protection: it goes through and the body roll below decides.
-                }
-            }
             // Body armour beats the round: it stops at the body instead of passing through it.
-            const int armorLevel = BodyArmorProtection(hit.entity);
+            // A dead body is only the lingering human material; its equipment is not consulted.
+            const bool enemyVip = !deadBody && IsEnemyVip(hit.entity);
+            const int armorLevel = (deadBody || enemyVip) ? -1 : BodyArmorProtection(hit.entity);
             if (g_config->debug && g_seenBody.load() < 300) {
                 const long n = g_seenBody.fetch_add(1);
                 if (n < 12) {
-                    g_api->Log("human hit: %s armour=%d ap=%.1f shield=%d", name ? name : "?", armorLevel,
-                               g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation,
-                               ShieldProtection(hit.entity));
+                    g_api->Log("human hit: %s armour=%d ap=%.1f", name ? name : "?", armorLevel,
+                               g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation);
                 }
             }
             if (armorLevel >= 0) {
                 const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
                 if (ap <= static_cast<float>(armorLevel)) {
                     bodyHits[bodyCount++] = i; // keep surface retention on the armour-blocked body
-                    *count = i + 1; // the body ends the line, nothing behind it is reachable
+                    RecordHumanStop(trace.params.origin, trace.params.unitDir, hit.distance, hit.entity);
+                    EndTraceAt(trace, count, i + 1); // the body ends the line, nothing behind it is reachable
                     break; // equal protection already stops the round, as in vanilla
                 }
             }
@@ -4784,7 +5550,7 @@ inline void Apply(Trace& trace, int* count)
             if (chance < 0) {
                 break; // "vanilla": leave the game's own behaviour alone
             }
-            if (settings.calibers[caliber].armorAp > 0.0f) {
+            if (!deadBody && !enemyVip && settings.calibers[caliber].armorAp > 0.0f) {
                 const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
                 if (ap < settings.calibers[caliber].armorAp) {
                     if (g_seenBody.fetch_add(1) < 10) {
@@ -4793,22 +5559,36 @@ inline void Apply(Trace& trace, int* count)
                     }
                     if (mode == 2) {
                         hit.blocking = true;
+                        RecordHumanStop(trace.params.origin, trace.params.unitDir, hit.distance, hit.entity);
+                        EndTraceAt(trace, count, i + 1);
                     }
                     break;
                 }
             }
             const bool pass = chance >= 100 || (chance > 0 && RollPercent() < chance);
+            if (deadBody && g_api && g_deadBodyRollLogs.fetch_add(1) < 64) {
+                g_api->Log("dead body roll: %s at %.2f m, chance %d%% -> %s", name ? name : "?", hit.distance, chance,
+                           pass ? "passed" : "stopped (later hits removed)");
+            }
+            if (!deadBody && g_api && g_humanRollLogs.fetch_add(1) < 96) {
+                g_api->Log("human roll: %s at %.2f m (body %d), chance %d%% -> %s", name ? name : "?", hit.distance,
+                           bodyCount, chance, pass ? "passed" : "stopped (later hits removed)");
+            }
             if (g_seenBody.fetch_add(1) < 10) {
                 g_api->Log("body %d: %s at %.2f m, chance %d%% -> %s", bodyCount, name ? name : "?", hit.distance,
                            chance, pass ? "passed" : "stopped");
             }
             if (!pass) {
-                if (mode == 2) {
+                if (mode == 2 || deadBody) {
                     hit.blocking = true; // stop the shot at this body
+                }
+                if (mode == 2 || deadBody) {
+                    RecordHumanStop(trace.params.origin, trace.params.unitDir, hit.distance, hit.entity);
+                    EndTraceAt(trace, count, i + 1); // the round ended at this body: drop everything behind it
                 }
                 break;
             }
-            if (mode == 2) {
+            if (mode == 2 || deadBody) {
                 hit.blocking = false; // let the shot continue past it
             }
             shot->passedHumanForSound = true;
@@ -4831,6 +5611,11 @@ inline void Apply(Trace& trace, int* count)
             AddDamageStep(shot, trace.out[bodyHits[b]].distance, factor);
         }
         g_bodies.fetch_add(bodyCount);
+        shot->humanBodiesPassed = bodyCount;
+        shot->humanApKept = 1.0f;
+        for (int k = 0; k < bodyCount; ++k) {
+            shot->humanApKept *= bodyApLoss;
+        }
 
         // Whether the shot carries on past a body: the flag for a game that stops at the first human, the blocking
         // marks for a game that stops at blocking hits.
@@ -4900,7 +5685,7 @@ inline void ScanFriendlies(Trace& trace, int count)
     // Nothing behind the first blocking hit of the post-penetration list is reachable by this shot.
     float limit = trace.params.distance;
     for (int i = 0; i < count; ++i) {
-        if (g::IsBlocking(trace.out[i])) {
+        if (IsBlockingForShot(trace.out[i], shot)) {
             limit = trace.out[i].distance;
             break;
         }
@@ -5003,6 +5788,11 @@ inline void ApplyFriendlyFire(Shot* shot)
     if (!g::TakeDamage.Resolved() || !g::Ammo_damage.Resolved()) {
         return;
     }
+    const float bodyLoss = g_config->AttenuationAt(cfg::MAT_HUMAN, 0);
+    const float bodyApLoss = g_config->PenetrationAttenuationAt(cfg::MAT_HUMAN, 0);
+    int bodyCount = shot->humanBodiesPassed;
+    float passedFriendLoss = 1.0f;
+    float passedFriendAp = 1.0f;
     for (int i = 0; i < shot->friendCount; ++i) {
         const Shot::Friendly& friendly = shot->friends[i];
         if (!friendly.entity) {
@@ -5017,8 +5807,22 @@ inline void ApplyFriendlyFire(Shot* shot)
             g::Entity_health(friendly.entity) < friendly.health - 0.01f) {
             continue;
         }
+        int chance = -1;
+        bool pass = true;
+        if (shot->caliber >= 0) {
+            chance = g_config->HumanChanceAt(shot->caliber, bodyCount);
+            if (chance >= 0) {
+                pass = chance >= 100 || (chance > 0 && RollPercent() < chance);
+                if (g_api && g_humanRollLogs.fetch_add(1) < 96) {
+                    const char* n = g::TemplateName(friendly.entity);
+                    g_api->Log("human roll: %s at %.2f m (friendly body %d), chance %d%% -> %s", n ? n : "?",
+                               friendly.distance, bodyCount, chance,
+                               pass ? "passed" : "stopped (later friendly hits removed)");
+                }
+            }
+        }
         const float base = g::AmmoDamageAt(shot->ammo, friendly.distance);
-        float amount = base * friendly.factor;
+        float amount = base * friendly.factor * passedFriendLoss;
         if (!(amount > 0.0f)) {
             continue;
         }
@@ -5030,7 +5834,8 @@ inline void ApplyFriendlyFire(Shot* shot)
         dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = static_cast<int32_t>(g::DamageBullet.Get());
         if (g::Damage_ap.Resolved()) {
             dk2ml::At<int32_t>(damage, g::Damage_ap.Offset()) =
-                static_cast<int32_t>(g::AmmoApAt(shot->ammo, friendly.distance) * shot->penetrationAttenuation);
+                static_cast<int32_t>(g::AmmoApAt(shot->ammo, friendly.distance) * shot->penetrationAttenuation *
+                                     shot->humanApKept * passedFriendAp);
         }
         if (g::Damage_pOwner.Resolved()) {
             dk2ml::At<void*>(damage, g::Damage_pOwner.Offset()) = shot->owner;
@@ -5055,7 +5860,15 @@ inline void ApplyFriendlyFire(Shot* shot)
         g::TakeDamage(friendly.entity, damage);
         if (g_friendlyDamage.fetch_add(1) < 4 && g_api) {
             g_api->Log("friendly fire: %s hit for %.1f (%.0f%% of %.1f at %.1f m)", name ? name : "?", amount,
-                       friendly.factor * 100.0f, base, friendly.distance);
+                       friendly.factor * passedFriendLoss * 100.0f, base, friendly.distance);
+        }
+        if (chance >= 0) {
+            if (!pass) {
+                break; // the round stopped at this friendly body: later friendly bodies behind are not hit
+            }
+            ++bodyCount;
+            passedFriendLoss *= bodyLoss;
+            passedFriendAp *= bodyApLoss;
         }
     }
 }
@@ -5566,6 +6379,7 @@ inline void OnGameFrame()
     }
     g_lastFrameReal = now;
     g_lastFramePaused = paused;
+    UpdateDeadBodyBlocks();
 }
 
 inline unsigned long long GameNow()
@@ -5586,6 +6400,356 @@ inline bool IsCrouchedOrSurrendered(void* entity)
         }
     }
     return false;
+}
+
+// --- recently dead bodies keep blocking briefly ------------------------------------------------------------
+// The game removes a dead human from the bullet filter immediately. FHB remembers where each human died and, for
+// dead_body_block_ms, adds a synthetic MAT_HUMAN hit on the body's upright capsule, so the round is resolved by the
+// normal human pass-through roll, attenuation and AP carry as if it had hit a living body. When the roll fails the
+// hit list is ended (and its tail cleared) at the body, so the game applies no damage, hit effects or sounds behind it.
+constexpr int kMaxDeadBodies = 256;
+
+struct DeadBodyBlock {
+    void* entity = nullptr;
+    g::Vec3 origin{};
+    float height = 1.75f;
+    unsigned long long diedAt = 0;
+    bool expiredLogged = false;
+};
+
+inline DeadBodyBlock g_deadBodies[kMaxDeadBodies];
+inline int g_deadBodyCount = 0;
+
+// Geometry of a round that a human body (living or recently dead) stopped. The engine can still process hits behind a
+// body even after `EndTraceAt` shortened the returned list, so the damage hooks reject those later hits on the same
+// line. The body itself is never rejected: it keeps its normal hit, damage and hit-effect feedback.
+struct HumanStop {
+    g::Vec3 origin{};
+    g::Vec3 dir{};
+    float distance = 0.0f;
+    void* entity = nullptr;
+    uint32_t entityId = 0;
+    unsigned long long time = 0;
+};
+
+constexpr int kMaxHumanStops = 128;
+inline HumanStop g_humanStops[kMaxHumanStops];
+inline int g_humanStopCount = 0;
+
+inline void RecordHumanStop(const g::Vec3& origin, const g::Vec3& dir, float distance, void* entity)
+{
+    if (!entity) {
+        return;
+    }
+    if (g_humanStopCount >= kMaxHumanStops) {
+        for (int i = 1; i < g_humanStopCount; ++i) {
+            g_humanStops[i - 1] = g_humanStops[i];
+        }
+        g_humanStopCount = kMaxHumanStops - 1;
+    }
+    HumanStop& stop = g_humanStops[g_humanStopCount++];
+    stop.origin = origin;
+    stop.dir = dir;
+    stop.distance = distance;
+    stop.entity = entity;
+    stop.entityId = g::Entity_id.Resolved() ? g::Entity_id(entity) : 0;
+    stop.time = GetTickCount64();
+}
+
+inline bool StoppedHumanBlocksHit(void* target, void* damage)
+{
+    if (!target || !damage || !g::Damage_type.Resolved() || !g::Damage_hitPos.Resolved() ||
+        !g::Damage_damage.Resolved() ||
+        g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get()) ||
+        !(g::Damage_damage(damage) > 0.0f) || g_humanStopCount <= 0) {
+        return false;
+    }
+    const unsigned long long now = GetTickCount64();
+    const uint32_t targetId = g::Entity_id.Resolved() ? g::Entity_id(target) : 0;
+    const g::Vec3 hit = g::Damage_hitPos(damage);
+    for (int i = 0; i < g_humanStopCount;) {
+        const HumanStop& stop = g_humanStops[i];
+        if (now - stop.time > 50) {
+            g_humanStops[i] = g_humanStops[--g_humanStopCount];
+            continue;
+        }
+        if ((stop.entity && stop.entity == target) || (targetId != 0 && stop.entityId == targetId)) {
+            ++i;
+            continue; // the hit body itself keeps its normal hit and damage feedback
+        }
+        const float rx = hit.x - stop.origin.x;
+        const float ry = hit.y - stop.origin.y;
+        const float rz = hit.z - stop.origin.z;
+        const float t = rx * stop.dir.x + ry * stop.dir.y + rz * stop.dir.z;
+        if (t > stop.distance + 0.02f) {
+            const float lx = rx - stop.dir.x * t;
+            const float ly = ry - stop.dir.y * t;
+            const float lz = rz - stop.dir.z * t;
+            if (lx * lx + ly * ly + lz * lz <= 0.04f * 0.04f) {
+                return true; // behind the body on the stopped round's line: the bullet never reached here
+            }
+        }
+        ++i;
+    }
+    return false;
+}
+
+inline void RemoveDeadBodyBlock(int index)
+{
+    if (index < 0 || index >= g_deadBodyCount) {
+        return;
+    }
+    for (int i = index; i + 1 < g_deadBodyCount; ++i) {
+        g_deadBodies[i] = g_deadBodies[i + 1];
+    }
+    --g_deadBodyCount;
+    g_deadBodies[g_deadBodyCount] = DeadBodyBlock{};
+}
+
+inline void UpdateDeadBodyBlocks()
+{
+    const int delay = g_config ? g_config->deadBodyBlockMs : 0;
+    if (!g::Human_typeList.Resolved() || !g::Entity_health.Resolved() || !g::Entity_origin.Resolved() ||
+        !g::Entity_pTemplate.Resolved()) {
+        g_deadBodyCount = 0;
+        return;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        g_deadBodyCount = 0;
+        return;
+    }
+    if (delay <= 0) {
+        // Feature disabled: forget every record. Re-enabling later starts a fresh window.
+        g_deadBodyCount = 0;
+        return;
+    }
+    const unsigned long long now = GameNow();
+    // Drop records whose human is gone or alive again. A dead human that outlives its blocking window keeps its
+    // record as a tombstone, so the next frame cannot mistake it for a fresh death and restart the delay.
+    for (int i = 0; i < g_deadBodyCount;) {
+        DeadBodyBlock& body = g_deadBodies[i];
+        const bool gone = !body.entity || !IsHumanEntity(body.entity);
+        if (gone || g::Entity_health(body.entity) > 0.0f) {
+            RemoveDeadBodyBlock(i);
+            continue;
+        }
+        if (now >= body.diedAt + static_cast<unsigned long long>(delay)) {
+            if (!body.expiredLogged) {
+                body.expiredLogged = true;
+                if (g_api && g_deadBodyExpireLogs.fetch_add(1) < 32) {
+                    const char* name = g::TemplateName(body.entity);
+                    g_api->Log("dead body blocking ended: %s %.0f ms after death", name ? name : "?",
+                               static_cast<double>(now - body.diedAt));
+                }
+            }
+        } else {
+            body.expiredLogged = false; // the delay was raised while this body was still recorded
+        }
+        ++i;
+    }
+    GameNode* head = reinterpret_cast<GameNode*>(list);
+    GameNode* node = reinterpret_cast<GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<GameNode*>(node->next);
+        if (!human || g::Entity_health(human) > 0.0f) {
+            continue;
+        }
+        bool known = false;
+        for (int i = 0; i < g_deadBodyCount; ++i) {
+            if (g_deadBodies[i].entity == human) {
+                known = true;
+                break;
+            }
+        }
+        if (known || g_deadBodyCount >= kMaxDeadBodies) {
+            continue;
+        }
+        DeadBodyBlock& body = g_deadBodies[g_deadBodyCount++];
+        body = DeadBodyBlock{};
+        body.entity = human;
+        body.origin = g::Entity_origin(human);
+        bool crouched = false;
+        if (g::Human_moveFlags.Resolved()) {
+            const uint32_t crouch = static_cast<uint32_t>(g::MoveFlagCrouched.Get());
+            if ((g::Human_moveFlags(human) & crouch) != 0) {
+                crouched = true;
+            }
+        }
+        body.height = crouched ? 1.15f : 1.75f;
+        body.diedAt = now;
+        if (g_api && g_deadBodySeenLogs.fetch_add(1) < 32) {
+            const char* name = g::TemplateName(human);
+            g_api->Log("dead body blocking: %s at (%.2f, %.2f, %.2f) height %.2f for %d ms", name ? name : "?",
+                       body.origin.x, body.origin.y, body.origin.z, body.height, delay);
+        }
+    }
+}
+
+// Entry point of a ray into a sphere; the nearest positive solution only.
+inline bool RaySphereEntry(const g::Vec3& origin, const g::Vec3& dir, const g::Vec3& center, float radius,
+                           float maxDistance, float* tOut, g::Vec3* normalOut)
+{
+    const float ox = origin.x - center.x;
+    const float oy = origin.y - center.y;
+    const float oz = origin.z - center.z;
+    const float b = ox * dir.x + oy * dir.y + oz * dir.z;
+    const float c = ox * ox + oy * oy + oz * oz - radius * radius;
+    const float disc = b * b - c;
+    if (disc < 0.0f) {
+        return false;
+    }
+    const float t = -b - sqrtf(disc);
+    if (!(t > 0.0005f) || t > maxDistance) {
+        return false;
+    }
+    if (normalOut) {
+        const g::Vec3 point{origin.x + dir.x * t, origin.y + dir.y * t, origin.z + dir.z * t};
+        normalOut->x = (point.x - center.x) / radius;
+        normalOut->y = (point.y - center.y) / radius;
+        normalOut->z = (point.z - center.z) / radius;
+    }
+    *tOut = t;
+    return true;
+}
+
+// Vertical capsule: cylinder between the two sphere centres plus the two end spheres.
+inline bool RayDeadBodyBlock(const DeadBodyBlock& body, const g::Vec3& origin, const g::Vec3& dir, float maxDistance,
+                             float* tOut, g::Vec3* normalOut)
+{
+    const float radius = 0.35f;
+    const float height = body.height > radius * 2.0f ? body.height : radius * 2.0f;
+    const float bottomY = body.origin.y + radius;
+    const float topY = body.origin.y + height - radius;
+    float best = maxDistance + 1.0f;
+    g::Vec3 bestNormal{};
+    const float ox = origin.x - body.origin.x;
+    const float oz = origin.z - body.origin.z;
+    const float a = dir.x * dir.x + dir.z * dir.z;
+    if (a > 1e-8f) {
+        const float b = ox * dir.x + oz * dir.z;
+        const float c = ox * ox + oz * oz - radius * radius;
+        const float disc = b * b - a * c;
+        if (disc >= 0.0f) {
+            const float t = (-b - sqrtf(disc)) / a;
+            const float y = origin.y + dir.y * t;
+            if (t > 0.0005f && t < best && y >= bottomY && y <= topY) {
+                best = t;
+                bestNormal.x = (origin.x + dir.x * t - body.origin.x) / radius;
+                bestNormal.y = 0.0f;
+                bestNormal.z = (origin.z + dir.z * t - body.origin.z) / radius;
+            }
+        }
+    }
+    float t = 0.0f;
+    g::Vec3 normal{};
+    if (RaySphereEntry(origin, dir, g::Vec3{body.origin.x, bottomY, body.origin.z}, radius, best, &t, &normal)) {
+        best = t;
+        bestNormal = normal;
+    }
+    if (RaySphereEntry(origin, dir, g::Vec3{body.origin.x, topY, body.origin.z}, radius, best, &t, &normal)) {
+        best = t;
+        bestNormal = normal;
+    }
+    if (best > maxDistance) {
+        return false;
+    }
+    if (bestNormal.x * dir.x + bestNormal.y * dir.y + bestNormal.z * dir.z > 0.0f) {
+        bestNormal.x = -bestNormal.x;
+        bestNormal.y = -bestNormal.y;
+        bestNormal.z = -bestNormal.z;
+    }
+    *tOut = best;
+    if (normalOut) {
+        *normalOut = bestNormal;
+    }
+    return true;
+}
+
+inline int InjectDeadBodyHits(Trace& trace, int count)
+{
+    Shot* shot = trace.shot;
+    if (!shot || !Enabled() || !g_config || g_config->deadBodyBlockMs <= 0 || !shot->bullet || g_deadBodyCount <= 0) {
+        return count;
+    }
+    if (g_config->humanMode == 0 || !trace.out || count < 0 || count > trace.capacity || count > MAX_HITS) {
+        return count;
+    }
+    if (shot->caliber < 0 || g_config->HumanChanceAt(shot->caliber, 0) < 0) {
+        return count; // "vanilla" human handling: FHB does not own this decision
+    }
+    const g::Vec3 origin = trace.params.origin;
+    const g::Vec3 dir = trace.params.unitDir;
+    const float range = trace.params.distance;
+    if (!(range > 0.0f)) {
+        return count;
+    }
+    const unsigned long long now = GameNow();
+    const int delayMs = g_config->deadBodyBlockMs;
+    for (int b = 0; b < g_deadBodyCount && count < trace.capacity && count < MAX_HITS; ++b) {
+        const DeadBodyBlock& body = g_deadBodies[b];
+        if (!body.entity || body.entity == shot->owner ||
+            now >= body.diedAt + static_cast<unsigned long long>(delayMs)) {
+            continue;
+        }
+        if (trace.params.ignoreEntity != 0 && g::Entity_id.Resolved() &&
+            g::Entity_id(body.entity) == trace.params.ignoreEntity) {
+            continue;
+        }
+        bool present = false;
+        for (int i = 0; i < count; ++i) {
+            if (trace.out[i].entity == body.entity) {
+                present = true;
+                break;
+            }
+        }
+        if (present) {
+            continue;
+        }
+        float t = 0.0f;
+        g::Vec3 normal{};
+        if (!RayDeadBodyBlock(body, origin, dir, range, &t, &normal)) {
+            continue;
+        }
+        g::RaycastResult hit{};
+        hit.distance = t;
+        hit.entity = body.entity;
+        hit.position = g::Vec3{origin.x + dir.x * t, origin.y + dir.y * t, origin.z + dir.z * t};
+        hit.normal = normal;
+        // Blocking like a living human hit, so the surface pass stops here instead of applying penetration rolls
+        // and impact effects to a wall behind the body. The human loop below decides passed/stopped.
+        hit.blocking = true;
+        int at = count;
+        while (at > 0 && trace.out[at - 1].distance > t) {
+            trace.out[at] = trace.out[at - 1];
+            --at;
+        }
+        trace.out[at] = hit;
+        ++count;
+        if (g_api && g_deadBodyHitLogs.fetch_add(1) < 64) {
+            const char* name = g::TemplateName(body.entity);
+            g_api->Log("dead body hit: %s at %.2f m, %llu ms after death (blocks for %d ms)", name ? name : "?",
+                       t, static_cast<unsigned long long>(now - body.diedAt), delayMs);
+        }
+    }
+    return count;
+}
+
+inline void MarkPostHumanVip(Shot* shot, void* entity)
+{
+    if (!shot || !entity) {
+        return;
+    }
+    for (int i = 0; i < shot->postHumanVipCount; ++i) {
+        if (shot->postHumanVips[i] == entity) {
+            return;
+        }
+    }
+    if (shot->postHumanVipCount < 8) {
+        shot->postHumanVips[shot->postHumanVipCount++] = entity;
+    }
 }
 
 inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary)
@@ -5644,7 +6808,7 @@ inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary)
                 inTrace = true;
                 break;
             }
-            if (g::IsBlocking(trace.out[i]) && trace.out[i].distance < s * range - 0.01f) {
+            if (IsBlockingForShot(trace.out[i], shot) && trace.out[i].distance < s * range - 0.01f) {
                 blocked = true;
                 break;
             }
@@ -5701,6 +6865,7 @@ inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary)
         }
         trace.out[at] = hit;
         ++count;
+        MarkPostHumanVip(shot, human);
         if (g_api && g_seenVipPath.fetch_add(1) < 24) {
             const char* name = g::TemplateName(human);
             g_api->Log("VIP path: %s entry %.2f m (ray %.2f), distance %.2f m, crouched=%d; synthetic hit inserted",
@@ -5744,12 +6909,88 @@ inline int InsertPendingVipHits(Trace& trace, int count)
         }
         trace.out[at] = hit;
         ++count;
+        MarkPostHumanVip(shot, pending.entity);
         if (g_api && g_seenVipBounce.fetch_add(1) < 48) {
             const char* name = g::TemplateName(pending.entity);
             g_api->Log("ricochet VIP synthetic hit inserted: %s at %.2f m", name ? name : "?", hit.distance);
         }
     }
     shot->pendingVipCount = 0;
+    return count;
+}
+
+// Enemy HVTs are inserted after Apply by the VIP path. Resolve those synthetic hits through the same human
+// pass-through roll, attenuation and AP carry as a normal living body, and stop the round at the HVT when it fails.
+inline int ResolvePostHumanHits(Trace& trace, int count)
+{
+    Shot* shot = trace.shot;
+    if (!shot || !g_config || g_config->humanMode == 0 || shot->postHumanVipCount <= 0 || !trace.out) {
+        return count;
+    }
+    const int caliber = shot->caliber;
+    const float bodyLoss = g_config->AttenuationAt(cfg::MAT_HUMAN, 0);
+    const float bodyApLoss = g_config->PenetrationAttenuationAt(cfg::MAT_HUMAN, 0);
+    int bodyCount = shot->humanBodiesPassed;
+    float damageKept = 1.0f;
+    float apKept = 1.0f;
+    for (int k = 0; k < bodyCount; ++k) {
+        damageKept *= bodyLoss;
+        apKept *= bodyApLoss;
+    }
+    for (int i = 0; i < count; ++i) {
+        void* entity = trace.out[i].entity;
+        if (!entity) {
+            continue;
+        }
+        bool tracked = false;
+        for (int p = 0; p < shot->postHumanVipCount; ++p) {
+            if (shot->postHumanVips[p] == entity) {
+                tracked = true;
+                break;
+            }
+        }
+        if (!tracked) {
+            continue;
+        }
+        if (!g::Human_humanType.Resolved() || g::Human_humanType(entity) != 1 ||
+            !g::Entity_health.Resolved() || !(g::Entity_health(entity) > 0.0f)) {
+            continue;
+        }
+        const int chance = g_config->HumanChanceAt(caliber, bodyCount);
+        if (chance < 0) {
+            continue; // vanilla human handling: leave the inserted VIP hit untouched
+        }
+        const float beforeFactor = shot->attenuation * damageKept;
+        const float beforeAp = shot->penetrationAttenuation * apKept;
+        MarkOne(shot, trace.out[i], beforeFactor, shot->critAttenuation, beforeAp);
+        const bool pass = chance >= 100 || (chance > 0 && RollPercent() < chance);
+        const char* name = g::TemplateName(entity);
+        if (g_api && g_humanRollLogs.fetch_add(1) < 96) {
+            g_api->Log("human roll: %s at %.2f m (HVT body %d), chance %d%% -> %s", name ? name : "?",
+                       trace.out[i].distance, bodyCount, chance,
+                       pass ? "passed" : "stopped (later hits removed)");
+        }
+        if (!pass) {
+            trace.out[i].blocking = true;
+            RecordHumanStop(trace.params.origin, trace.params.unitDir, trace.out[i].distance, entity);
+            EndTraceAt(trace, &count, i + 1);
+            break;
+        }
+        trace.out[i].blocking = false;
+        ++bodyCount;
+        damageKept *= bodyLoss;
+        apKept *= bodyApLoss;
+        const float afterFactor = shot->attenuation * damageKept;
+        const float afterAp = shot->penetrationAttenuation * apKept;
+        for (int j = i + 1; j < count; ++j) {
+            if (trace.out[j].entity) {
+                MarkOne(shot, trace.out[j], afterFactor, shot->critAttenuation, afterAp);
+            }
+        }
+        AddDamageStep(shot, trace.out[i].distance, afterFactor);
+    }
+    shot->humanBodiesPassed = bodyCount;
+    shot->humanApKept = apKept;
     return count;
 }
 
@@ -5765,15 +7006,18 @@ inline void RayPost(DK2ML_Regs* regs, void*)
             const char* name = count > 0 ? g::TemplateName(trace->out[0].entity) : nullptr;
             const char* surface = count > 0 ? g::TemplateName(trace->out[count - 1].entity) : nullptr;
             Debug("bullet ray: %d hit(s) of %d; nearest %s (blocking %d); farthest %s", count, trace->capacity,
-                  name ? name : "<none>", count > 0 ? static_cast<int>(g::IsBlocking(trace->out[0])) : 0,
+                  name ? name : "<none>", count > 0 ? static_cast<int>(IsBlockingForShot(trace->out[0], trace->shot)) : 0,
                   surface ? surface : "<none>");
         }
         const int before = count;
+        UpdateDeadBodyBlocks();
+        count = InjectDeadBodyHits(*trace, count);
         Apply(*trace, &count);
         ScanFriendlies(*trace, count);
         PlayNearMisses(trace->shot, *trace, count);
         count = DetectEnemyVipPath(*trace, count);
         count = InsertPendingVipHits(*trace, count);
+        count = ResolvePostHumanHits(*trace, count);
         if (count != before) {
             dk2ml::SetResult<int32_t>(regs, count);
         }
@@ -5796,7 +7040,7 @@ inline bool ShieldZeroDamage(void* target, void* damage)
     const float len2 = dx * dx + dy * dy + dz * dz;
     for (unsigned n = 1; n <= 8; ++n) {
         const ShieldHit& hit = g_shieldHits[(seq + 8 - n) % 8];
-        if (!hit.at || now - hit.at > 500) {
+        if (!hit.at || now - hit.at > 250) {
             continue;
         }
         // A shield carrier's own outgoing bullet starts at the carrier and can pass close to a previous
@@ -5806,20 +7050,24 @@ inline bool ShieldZeroDamage(void* target, void* damage)
             continue;
         }
         if (target == hit.carrier) {
-            Shot::ShieldLayer* layer = ShieldLayerFor(Current(), target);
-            if (layer && !layer->penetrated) {
-                return false; // new shield-blunt path: let DamagePre route the blunt amount below
-            }
+            continue; // the carrier's own damage follows the FHB shield outcome recorded by Armor::TakeDamage
+        }
+        // A shield hit near the damage origin is the shield carrier's own outgoing bullet (its client copy arrives
+        // without a Shot context, so the owner test above cannot catch it). A real blocked round comes from farther
+        // away and reaches the shield point before continuing to a target behind it.
+        const float sx = hit.point.x - from.x;
+        const float sy = hit.point.y - from.y;
+        const float sz = hit.point.z - from.z;
+        if (sx * sx + sy * sy + sz * sz < 4.0f) {
+            continue;
         }
         // The line of fire must pass through this shield hit point, otherwise the damage is unrelated to that bullet.
         float t = 0.0f;
         if (len2 > 0.0001f) {
             t = ((hit.point.x - from.x) * dx + (hit.point.y - from.y) * dy + (hit.point.z - from.z) * dz) / len2;
-            if (t < 0.0f) {
-                t = 0.0f;
-            } else if (t > 1.0f) {
-                t = 1.0f;
-            }
+        }
+        if (t <= 0.02f || t >= 0.999f) {
+            continue; // the shield point must lie strictly between the shot origin and the target hit
         }
         const float px = from.x + dx * t - hit.point.x;
         const float py = from.y + dy * t - hit.point.y;
@@ -5831,7 +7079,7 @@ inline bool ShieldZeroDamage(void* target, void* damage)
         dk2ml::At<float>(damage, g::Damage_critChance.Offset()) = 0.0f;
         if (g_api) {
             const char* name = g::TemplateName(target);
-            g_api->Log("shield stopped the round: damage zeroed for %s", name ? name : "?");
+            g_api->Log("shield stopped the round: hit on %s ended at the shield", name ? name : "?");
         }
         return true;
     }
@@ -5853,9 +7101,9 @@ struct PendingArmor {
     bool armorBlockedFxQueued = false;
     bool skipLimbFallback = false;
     bool armorPieceSeen = false;
-    bool shieldBlunt = false;
-    float shieldBluntDamage = 0.0f;
+    bool shieldBlocked = false;
     float penetrationAttenuation = 1.0f;
+    void* damage = nullptr;
 };
 inline PendingArmor g_pendingArmor;
 
@@ -5872,6 +7120,7 @@ inline void RememberArmorContext(void* target, void* damage, Shot* shot, float r
     PendingArmor& p = g_pendingArmor;
     p.active = true;
     p.target = target;
+    p.damage = damage;
     p.rawDamage = rawDamage;
     p.retainedDamage = retainedDamage;
     if (g::Entity_health.Resolved()) {
@@ -5907,6 +7156,113 @@ inline void RememberArmorContext(void* target, void* damage, Shot* shot, float r
 }
 
 inline void RecordEffectiveAp(void* target, int ap);
+
+// Record one resolved shield or body-armour layer on the current bullet. Later hits use its residual values.
+inline void RecordArmorPass(void* entity, const g::Vec3& hit, const g::Vec3& direction, float damageKept,
+                            float penetrationKept, bool stopped)
+{
+    Shot* shot = Current();
+    if (!shot || !shot->bullet || !entity || shot->armorPassCount >= MAX_RECORD) {
+        return;
+    }
+    if (damageKept < 0.0f) damageKept = 0.0f;
+    if (damageKept > 1.0f) damageKept = 1.0f;
+    if (penetrationKept < 0.0f) penetrationKept = 0.0f;
+    if (penetrationKept > 1.0f) penetrationKept = 1.0f;
+    if (!stopped && damageKept > 0.9999f && penetrationKept > 0.9999f) {
+        return;
+    }
+    Shot::ArmorPass& pass = shot->armorPasses[shot->armorPassCount++];
+    pass = Shot::ArmorPass{};
+    pass.entity = entity;
+    pass.x = hit.x;
+    pass.y = hit.y;
+    pass.z = hit.z;
+    pass.dx = direction.x;
+    pass.dy = direction.y;
+    pass.dz = direction.z;
+    pass.damageKept = damageKept;
+    pass.penetrationKept = penetrationKept;
+    pass.stopped = stopped;
+}
+
+inline g::Vec3 DamageIncomingDirection(void* damage)
+{
+    g::Vec3 dir{};
+    if (!damage) {
+        return dir;
+    }
+    dir = g::Damage_fromDir(damage);
+    float len2 = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+    if (!(len2 > 0.000001f)) {
+        const g::Vec3 hit = g::Damage_hitPos(damage);
+        const g::Vec3 from = g::Damage_fromPos(damage);
+        dir = g::Vec3{hit.x - from.x, hit.y - from.y, hit.z - from.z};
+        len2 = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+    }
+    if (len2 > 0.000001f) {
+        const float inv = 1.0f / std::sqrt(len2);
+        dir.x *= inv;
+        dir.y *= inv;
+        dir.z *= inv;
+    }
+    return dir;
+}
+
+// Is an earlier armour hit behind this target, along the target's own incoming bullet direction?
+inline bool ArmorPassIsBehind(const Shot::ArmorPass& pass, const g::Vec3& hit, const g::Vec3& direction)
+{
+    const float dx = hit.x - pass.x;
+    const float dy = hit.y - pass.y;
+    const float dz = hit.z - pass.z;
+    const float along = dx * direction.x + dy * direction.y + dz * direction.z;
+    if (along <= 0.001f) {
+        return false;
+    }
+    const float lateral2 = dx * dx + dy * dy + dz * dz - along * along;
+    return lateral2 <= 1.0f; // within one metre of the same line of fire
+}
+
+// Carry the residual damage and AP of this bullet past every earlier penetrated armour/shield layer. A layer that
+// stopped the round zeroes every later hit on the same line of fire.
+inline void ApplyArmorCarry(const Shot* shot, void* target, void* damage, float* damageKept,
+                            float* penetrationKept, int* layers, bool* stopped)
+{
+    if (damageKept) *damageKept = 1.0f;
+    if (penetrationKept) *penetrationKept = 1.0f;
+    if (layers) *layers = 0;
+    if (stopped) *stopped = false;
+    if (!shot || !target || !damage || shot->armorPassCount <= 0) {
+        return;
+    }
+    const g::Vec3 hit = g::Damage_hitPos(damage);
+    const g::Vec3 direction = DamageIncomingDirection(damage);
+    if (!(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z > 0.5f)) {
+        return;
+    }
+    for (int i = 0; i < shot->armorPassCount; ++i) {
+        const Shot::ArmorPass& pass = shot->armorPasses[i];
+        // This target's own shield/armour layers were already applied to the current Damage object.
+        if (pass.entity == target) {
+            continue;
+        }
+        // A multi-pellet shot can trace several rays under one Fire call. Only a hit on the same ray inherits this
+        // pass; comparing directions keeps another pellet's armour loss from changing this pellet.
+        if (pass.dx * direction.x + pass.dy * direction.y + pass.dz * direction.z < 0.9999f) {
+            continue;
+        }
+        if (!ArmorPassIsBehind(pass, hit, direction)) {
+            continue;
+        }
+        if (layers) ++(*layers);
+        if (pass.stopped) {
+            if (stopped) *stopped = true;
+            return;
+        }
+        if (damageKept) *damageKept *= pass.damageKept;
+        if (penetrationKept) *penetrationKept *= pass.penetrationKept;
+    }
+}
 
 // Reflect the FHB-effective AP into the native Damage field so human-readable game logs match the armor roll.
 inline void WriteEffectiveAp(void* target, void* damage)
@@ -6151,6 +7507,7 @@ inline void ApplyArmorToDamage(void* target, void* damage)
 struct ArmorPendingComputation {
     bool valid = false;
     bool helmet = false;
+    bool shield = false;
     float baseDamage = 0.0f;
     float bluntBase = 0.0f;
     float pen = 0.0f;
@@ -6160,21 +7517,31 @@ struct ArmorPendingComputation {
     ArmorOutcome out;
 };
 
-inline ArmorPendingComputation ComputePendingArmor(void* target, bool helmet)
+inline ArmorPendingComputation ComputePendingArmor(void* target, bool helmet, void* shield = nullptr)
 {
     ArmorPendingComputation result;
     if (!g_config || !target || !g_pendingArmor.active) {
         return result;
     }
-    ArmorArc arc = helmet ? SelectHelmetArc(target)
-                          : SelectTorsoArc(target, g_pendingArmor.direction, g_config->armorUseProtectionArc);
+    const bool shieldHit = shield != nullptr;
+    ArmorArc arc;
+    if (shieldHit) {
+        // The game already rolled this shield's coverage and angle. Select the matching protection level without
+        // re-rolling coverage; the armor outcome below replaces only the native penetration result.
+        arc = SelectShieldArc(shield, target, g_pendingArmor.direction);
+        helmet = false;
+    } else {
+        arc = helmet ? SelectHelmetArc(target)
+                     : SelectTorsoArc(target, g_pendingArmor.direction, g_config->armorUseProtectionArc);
+    }
     if (!arc.valid || (helmet && !g_config->armorHelmetEnabled)) {
         return result;
     }
     const float baseDamage = g_config->armorUsesSurfaceRetention ? g_pendingArmor.retainedDamage
                                                                  : g_pendingArmor.rawDamage;
-    const float bluntBase = g_config->bluntUsesSurfaceRetention ? g_pendingArmor.retainedDamage
-                                                                 : g_pendingArmor.rawDamage;
+    const float bluntBase = shieldHit ? 0.0f
+                                      : (g_config->bluntUsesSurfaceRetention ? g_pendingArmor.retainedDamage
+                                                                            : g_pendingArmor.rawDamage);
     if (!(baseDamage > 0.0f)) {
         return result;
     }
@@ -6204,6 +7571,7 @@ inline ArmorPendingComputation ComputePendingArmor(void* target, bool helmet)
     pen *= g_pendingArmor.penetrationAttenuation;
     result.valid = true;
     result.helmet = helmet;
+    result.shield = shieldHit;
     result.baseDamage = baseDamage;
     result.bluntBase = bluntBase;
     result.pen = pen;
@@ -6217,7 +7585,9 @@ inline ArmorPendingComputation ComputePendingArmor(void* target, bool helmet)
 struct ArmorCallCapture {
     bool active = false;
     bool helmet = false;
+    bool shield = false;
     void* target = nullptr;
+    void* piece = nullptr;
     float* outDamage = nullptr;
     float* outCrit = nullptr;
 };
@@ -6229,8 +7599,8 @@ inline int ArmorDamagePre(DK2ML_Regs* regs, void*)
     if (!g_config || !g_pendingArmor.active) {
         return DK2ML_CALL_ORIGINAL;
     }
-    if (g_pendingArmor.shieldBlunt) {
-        return DK2ML_CALL_ORIGINAL; // the shield outcome is settled directly; do not run body armour again
+    if (g_pendingArmor.shieldBlocked) {
+        return DK2ML_CALL_ORIGINAL; // shield stopped this round: leave the native zero damage for body armour
     }
     if (!g_config->armorEnabled && !IsEnemyVip(g_pendingArmor.target)) {
         return DK2ML_CALL_ORIGINAL;
@@ -6241,10 +7611,25 @@ inline int ArmorDamagePre(DK2ML_Regs* regs, void*)
         return DK2ML_CALL_ORIGINAL;
     }
     const int32_t type = dk2ml::At<int32_t>(tmpl, g::EquipmentTemplate_type.Offset());
-    if (type != g::EquipmentTypeArmor && type != g::EquipmentTypeHelmet && type != g::EquipmentTypeHelmetNVG) {
+    const bool shieldHit = type == g::EquipmentTypeShield;
+    if (type != g::EquipmentTypeArmor && type != g::EquipmentTypeHelmet && type != g::EquipmentTypeHelmetNVG &&
+        !shieldHit) {
         return DK2ML_CALL_ORIGINAL;
     }
-    g_pendingArmor.armorPieceSeen = true;
+    if (shieldHit && !g_config->shieldBlocks) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    if (shieldHit) {
+        // The native shield call receives the actual Damage.fromDir, which may differ from shot->direction after a
+        // ricochet. Use that vector for the FHB arc selection so it matches the arc native Armor::TakeDamage used.
+        const g::Vec3* incoming = reinterpret_cast<const g::Vec3*>(DK2ML_Arg(regs, 4));
+        if (incoming) {
+            g_pendingArmor.direction = *incoming;
+        }
+    }
+    if (!shieldHit) {
+        g_pendingArmor.armorPieceSeen = true;
+    }
     g_armorHealthProbe = ArmorHealthProbe{};
     g_armorBluntClient.active = false;
     float* outDamage = dk2ml::Arg<float*>(regs, 8);
@@ -6253,11 +7638,83 @@ inline int ArmorDamagePre(DK2ML_Regs* regs, void*)
         return DK2ML_CALL_ORIGINAL;
     }
     g_armorCall.active = true;
-    g_armorCall.helmet = type != g::EquipmentTypeArmor;
+    g_armorCall.helmet = !shieldHit && type != g::EquipmentTypeArmor;
+    g_armorCall.shield = shieldHit;
     g_armorCall.target = g_pendingArmor.target;
+    g_armorCall.piece = armor;
     g_armorCall.outDamage = outDamage;
     g_armorCall.outCrit = outCrit;
     return DK2ML_CALL_ORIGINAL;
+}
+
+// The native Armor::TakeDamage call has already selected the shield arc and rolled its coveragePercent. Keep that
+// coverage result, then replace only the penetration outcome with the FHB armor model. A shield that stops the
+// round deals no blunt damage: it is a hard stop, not a blunt hit against body armour.
+inline void FinishShieldArmor(DK2ML_Regs* regs, const ArmorCallCapture& call)
+{
+    const ArmorPendingComputation result = ComputePendingArmor(call.target, false, call.piece);
+    if (!result.valid) {
+        return; // arc/direction unavailable or malformed data: keep the native shield result
+    }
+    g_pendingArmor.armorPieceSeen = true; // native coverage passed for this shield
+
+    const bool penetrated = result.out.penetrated;
+    const g::Vec3 passDirection = DamageIncomingDirection(g_pendingArmor.damage);
+    *call.outDamage = penetrated ? result.out.finalDamage : 0.0f;
+    if (call.outCrit) {
+        *call.outCrit = 0.0f;
+    }
+
+    if (penetrated) {
+        // Body armour/helmet stages that follow must use the shield-reduced damage as their starting value.
+        const float damageKept = result.baseDamage > 0.0f ? result.out.finalDamage / result.baseDamage : 0.0f;
+        RecordArmorPass(call.target, g_pendingArmor.hitPosition, passDirection, damageKept,
+                        g_config->shieldApRetention, false);
+        g_pendingArmor.rawDamage = *call.outDamage;
+        g_pendingArmor.retainedDamage = *call.outDamage;
+        g_pendingArmor.penetrationAttenuation *= g_config->shieldApRetention;
+        WriteEffectiveAp(call.target, g_pendingArmor.damage);
+        g_armorBluntClient.active = false;
+        DK2ML_SetResult(regs, 0); // report a penetrating shield hit to the native caller
+    } else {
+        RecordArmorPass(call.target, g_pendingArmor.hitPosition, passDirection, 0.0f, 0.0f, true);
+        g_pendingArmor.shieldBlocked = true;
+        g_pendingArmor.skipLimbFallback = true;
+        const uint32_t id = g::Entity_id.Resolved() ? g::Entity_id(call.target) : 0;
+        g_armorBluntClient = ArmorBluntClientSuppression{true, call.target, id, GameNow()};
+        Shot* shot = Current();
+        RecordShieldHit(call.target, g_pendingArmor.hitPosition, shot ? shot->owner : nullptr,
+                        static_cast<int>(result.thr));
+        DK2ML_SetResult(regs, 1); // report the blocked shield hit so flag_shieldHit matches the final outcome
+    }
+
+    if (g::Entity_health.Resolved()) {
+        g_armorHealthProbe = ArmorHealthProbe{};
+        g_armorHealthProbe.active = true;
+        g_armorHealthProbe.target = call.target;
+        g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
+        g_armorHealthProbe.applied = *call.outDamage;
+        g_armorHealthProbe.penetrated = penetrated;
+        g_armorHealthProbe.shield = true;
+    }
+
+    RecordArmorClientResult(call.target, penetrated, *call.outDamage, false, false, true);
+    if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+        const char* name = g::TemplateName(call.target);
+        const char* ammoName = g_pendingArmor.ammo ? g::AmmoName(g_pendingArmor.ammo) : nullptr;
+        if (penetrated) {
+            g_api->Log("shield PEN: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f red=%.3f "
+                       "final=%.2f ref=%.1f ammo=%s coverage=native ap_after=%.1f",
+                       name ? name : "?", result.thr, result.pen, result.out.diff, result.out.probability,
+                       result.roll, result.baseDamage, result.out.reduction, result.out.finalDamage, result.ref,
+                       ammoName ? ammoName : "?", result.pen * g_config->shieldApRetention);
+        } else {
+            g_api->Log("shield BLOCK: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f ref=%.1f "
+                       "ammo=%s coverage=native blunt=0",
+                       name ? name : "?", result.thr, result.pen, result.out.diff, result.out.probability,
+                       result.roll, result.baseDamage, result.ref, ammoName ? ammoName : "?");
+        }
+    }
 }
 
 inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
@@ -6276,6 +7733,10 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
     const bool nativePenetration = dk2ml::Result<uint8_t>(regs) == 0;
     if (!nativePenetration && *call.outDamage > 0.0f) {
         return; // coverage miss: leave the fallback limb-damage case untouched
+    }
+    if (call.shield) {
+        FinishShieldArmor(regs, call);
+        return;
     }
     if (nativePenetration) {
         g_pendingArmor.skipLimbFallback = true;
@@ -6314,6 +7775,7 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
     if (!result.valid) {
         return;
     }
+    const g::Vec3 passDirection = DamageIncomingDirection(g_pendingArmor.damage);
     if (!result.out.penetrated && !g_pendingArmor.armorBlockedFxQueued) {
         g_pendingArmor.armorBlockedFxQueued = true;
         // Armour stopped the round: use the wall-style single-burst dust as the non-penetration feedback.
@@ -6323,6 +7785,17 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
     *call.outDamage = result.out.penetrated ? result.out.finalDamage : result.out.bluntDamage;
     if (call.outCrit) {
         *call.outCrit = 0.0f;
+    }
+    if (result.out.penetrated) {
+        const float damageKept = result.baseDamage > 0.0f ? result.out.finalDamage / result.baseDamage : 0.0f;
+        RecordArmorPass(call.target, g_pendingArmor.hitPosition, passDirection, damageKept,
+                        g_config->armorApRetention, false);
+        g_pendingArmor.penetrationAttenuation *= g_config->armorApRetention;
+        g_pendingArmor.rawDamage = result.out.finalDamage;
+        g_pendingArmor.retainedDamage = result.out.finalDamage;
+        WriteEffectiveAp(call.target, g_pendingArmor.damage);
+    } else {
+        RecordArmorPass(call.target, g_pendingArmor.hitPosition, passDirection, 0.0f, 0.0f, true);
     }
     if (g::Entity_health.Resolved()) {
         g_armorHealthProbe = ArmorHealthProbe{};
@@ -6344,11 +7817,12 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
         const char* name = g::TemplateName(call.target);
         const char* ammoName = g_pendingArmor.ammo ? g::AmmoName(g_pendingArmor.ammo) : nullptr;
         if (result.out.penetrated) {
-            g_api->Log("armor %s PEN: thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f red=%.3f final=%.2f ref=%.1f ammo=%s%s",
+            g_api->Log("armor %s PEN: thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f red=%.3f final=%.2f ref=%.1f ammo=%s%s ap_after=%.1f",
                        result.helmet ? "helmet" : "torso", result.thr, result.pen, result.out.diff,
                        result.out.probability, result.roll, result.baseDamage, result.out.reduction,
                        result.out.finalDamage, result.ref, ammoName ? ammoName : "?",
-                       g_config->armorLogVerbose ? (name ? name : "?") : "");
+                       g_config->armorLogVerbose ? (name ? name : "?") : "",
+                       result.pen * g_config->armorApRetention);
         } else {
             g_api->Log("armor %s BLUNT: thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f blunt=%.2f ref=%.1f ammo=%s%s",
                        result.helmet ? "helmet" : "torso", result.thr, result.pen, result.out.diff,
@@ -6379,18 +7853,6 @@ inline int EntityDamagePre(DK2ML_Regs* regs, void*)
         return DK2ML_CALL_ORIGINAL;
     }
     const bool critical = g::Damage_flagCritHit.Resolved() && g::Damage_flagCritHit(damage) != 0;
-    if (g_pendingArmor.shieldBlunt && g::Damage_damage.Resolved() && g::Entity_health.Resolved()) {
-        const float blunt = g_pendingArmor.shieldBluntDamage;
-        g::Damage_damage(damage) = blunt;
-        g::Entity_health(target) = g_pendingArmor.beforeHealth - blunt;
-        g_armorHealthProbe = ArmorHealthProbe{};
-        g_armorHealthProbe.active = true;
-        g_armorHealthProbe.target = target;
-        g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
-        g_armorHealthProbe.applied = blunt;
-        g_armorHealthProbe.shield = true;
-        RecordArmorClientResult(target, true, blunt, false, false, true);
-    }
     if (!g_armorHealthProbe.active && !g_pendingArmor.skipLimbFallback && !critical && !IsEnemyVip(target) &&
         g_config->armorEnabled && g_config->armorLimbDamageEnabled &&
         g::Damage_damage.Resolved() && g::Entity_health.Resolved()) {
@@ -6524,6 +7986,22 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
     if (g::Damage_damage.Resolved() && !(g::Damage_damage(damage) > 0.0f)) {
         return DK2ML_CALL_ORIGINAL;
     }
+    const bool bullet = g::Damage_type.Resolved() &&
+                        g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get());
+    if (bullet && g_config && g_config->armorEnabled && g_config->shieldBlocks && ShieldZeroDamage(target, damage)) {
+        return DK2ML_SKIP_ORIGINAL; // a shield already stopped this round: no client hit effect on the target behind
+    }
+    if (bullet && g_config && g_config->humanMode != 0 && StoppedHumanBlocksHit(target, damage)) {
+        return DK2ML_SKIP_ORIGINAL; // a human body stopped this round: no client hit effect on the target behind
+    }
+    if (bullet) {
+        ArmorClientResult* stopped = FindArmorClientResult(target);
+        if (stopped && !stopped->penetrated && !stopped->shield && !stopped->limb && !stopped->vip &&
+            stopped->damage <= 0.0f) {
+            stopped->consumed = true;
+            return DK2ML_SKIP_ORIGINAL; // an earlier armour/shield layer ended the round on this target
+        }
+    }
     if (g_config && g_config->armorEnabled && g::Damage_type.Resolved() &&
         g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get())) {
         ApplyRecordedEffectiveAp(target, damage);
@@ -6540,7 +8018,6 @@ inline int ClientDamagePre(DK2ML_Regs* regs, void*)
                        g_armorBluntClient.active ? 1 : 0, g_armorBluntClient.entityId);
         }
     }
-    ShieldZeroDamage(target, damage);
     if (g_config && (g_config->armorEnabled || g_config->friendlyFireHvt) && g::Damage_type.Resolved() &&
         g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
         g::Damage_damage.Resolved()) {
@@ -6650,9 +8127,18 @@ inline int DamagePre(DK2ML_Regs* regs, void*)
         g_pendingArmor = PendingArmor{};
         return DK2ML_CALL_ORIGINAL;
     }
+    if (Enabled() && g_config && g_config->humanMode != 0 && StoppedHumanBlocksHit(target, damage)) {
+        if (g_api && g_humanStopLogs.fetch_add(1) < 32) {
+            const char* name = g::TemplateName(target);
+            g_api->Log("human stop: hit on %s behind the stopped body skipped", name ? name : "?");
+        }
+        g_pendingArmor = PendingArmor{};
+        return DK2ML_SKIP_ORIGINAL; // the bullet ended at the body: skip the engine's later hit behind it
+    }
     if (g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
         ShieldZeroDamage(target, damage)) {
-        return DK2ML_CALL_ORIGINAL;
+        RecordArmorClientResult(target, false, 0.0f);
+        return DK2ML_SKIP_ORIGINAL; // shield stopped the round: no damage call (and no hit effect) on the target behind
     }
     if (g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
         g_config && g::Damage_damage.Resolved()) {
@@ -6698,47 +8184,47 @@ inline int DamagePre(DK2ML_Regs* regs, void*)
         Debug("damage behind a crossed surface: %.1f -> %.1f (kept %.0f%%)", before, amount, entry.factor * 100.0f);
         break;
     }
-    Shot::ShieldLayer* shieldLayer = ShieldLayerFor(shot, target);
-    if (shieldLayer) {
-        const float shieldBase = retainedDamage;
-        const char* targetName = g::TemplateName(target);
-        if (shieldLayer->penetrated) {
-            const float factor = 1.0f - shieldLayer->reduction;
-            retainedDamage *= factor;
-            rawDamage *= factor;
-            g::Damage_damage(damage) = retainedDamage;
-            if ((g_config->debug || g_config->armorDebugLog) && g_api) {
-                g_api->Log("shield PEN: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f red=%.3f final=%.2f ref=%.1f",
-                           targetName ? targetName : "?", shieldLayer->threshold, shieldLayer->pen,
-                           shieldLayer->pen - shieldLayer->threshold, shieldLayer->probability, shieldLayer->roll,
-                           shieldBase, shieldLayer->reduction, retainedDamage, shieldLayer->referenceMax);
-            }
-        } else {
-            const ArmorOutcome shieldOutcome =
-                EvaluateArmor(shieldLayer->threshold, shieldLayer->pen, retainedDamage, retainedDamage,
-                              shieldLayer->referenceMax, false, shieldLayer->roll, *g_config);
-            retainedDamage = shieldOutcome.bluntDamage;
-            g::Damage_damage(damage) = retainedDamage;
+    if (g_config && g_config->armorEnabled && g::Damage_type.Resolved() &&
+        g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get())) {
+        float armorDamageKept = 1.0f;
+        float armorPenetrationKept = 1.0f;
+        int armorLayers = 0;
+        bool armorStopped = false;
+        ApplyArmorCarry(shot, target, damage, &armorDamageKept, &armorPenetrationKept, &armorLayers,
+                        &armorStopped);
+        if (armorStopped) {
+            g::Damage_damage(damage) = 0.0f;
             if (g::Damage_critChance.Resolved()) {
                 g::Damage_critChance(damage) = 0.0f;
             }
-            if (g::Damage_flagCritHit.Resolved()) {
-                g::Damage_flagCritHit(damage) = 0;
-            }
+            g_pendingArmor = PendingArmor{};
+            RecordArmorClientResult(target, false, 0.0f);
             if ((g_config->debug || g_config->armorDebugLog) && g_api) {
-                g_api->Log("shield BLUNT: %s thr=%.1f pen=%.1f diff=%.1f p=%.3f roll=%.3f base=%.2f blunt=%.2f ref=%.1f",
-                           targetName ? targetName : "?", shieldLayer->threshold, shieldLayer->pen,
-                           shieldLayer->pen - shieldLayer->threshold, shieldLayer->probability, shieldLayer->roll,
-                           shieldBase, retainedDamage, shieldLayer->referenceMax);
+                const char* name = g::TemplateName(target);
+                g_api->Log("armor carry: an earlier layer stopped the round; hit on %s ended before it",
+                           name ? name : "?");
+            }
+            return DK2ML_SKIP_ORIGINAL;
+        }
+        if (armorLayers > 0) {
+            float& amount = g::Damage_damage(damage);
+            amount *= armorDamageKept;
+            retainedDamage = amount;
+            if ((g_config->debug || g_config->armorDebugLog) && g_api) {
+                const char* name = g::TemplateName(target);
+                g_api->Log("armor carry to %s: damage kept %.3f, AP kept %.3f from %d earlier layer(s)",
+                           name ? name : "?", armorDamageKept, armorPenetrationKept, armorLayers);
             }
         }
+        RememberArmorContext(target, damage, shot, rawDamage, retainedDamage);
+        if (g_pendingArmor.active) {
+            g_pendingArmor.penetrationAttenuation *= armorPenetrationKept;
+        }
+        WriteEffectiveAp(target, damage);
+        return DK2ML_CALL_ORIGINAL;
     }
     RememberArmorContext(target, damage, shot, rawDamage, retainedDamage);
     WriteEffectiveAp(target, damage);
-    if (shieldLayer && !shieldLayer->penetrated) {
-        g_pendingArmor.shieldBlunt = true;
-        g_pendingArmor.shieldBluntDamage = retainedDamage;
-    }
     return DK2ML_CALL_ORIGINAL;
 }
 
@@ -6759,6 +8245,23 @@ inline void ResetAllState()
     g_delayedNearMissSoundCount = 0;
     g_damageCount = 0;
     g_wallBreachCount = 0;
+    g_wallEdgeMirrorPairCount = 0;
+    g_wallEdgeSourceCount = 0;
+    g_openDoorSurfaceLogs = 0;
+    g_deadBodyCount = 0;
+    for (DeadBodyBlock& body : g_deadBodies) {
+        body = DeadBodyBlock{};
+    }
+    g_deadBodySeenLogs = 0;
+    g_deadBodyHitLogs = 0;
+    g_deadBodyRollLogs = 0;
+    g_deadBodyExpireLogs = 0;
+    g_humanRollLogs = 0;
+    g_humanStopLogs = 0;
+    g_humanStopCount = 0;
+    for (HumanStop& stop : g_humanStops) {
+        stop = HumanStop{};
+    }
     for (CoverReaction& reaction : g_coverReactions) {
         reaction = CoverReaction{};
     }

@@ -431,6 +431,8 @@ void WriteArmorSettingsIfMissing()
     }
     writeBool(L"armor", L"armor_uses_surface_retention", g_settings.armorUsesSurfaceRetention);
     writeBool(L"armor", L"blunt_uses_surface_retention", g_settings.bluntUsesSurfaceRetention);
+    writeFloat(L"armor", L"armor_ap_retention_percent", g_settings.armorApRetention * 100.0f);
+    writeFloat(L"armor", L"shield_ap_retention_percent", g_settings.shieldApRetention * 100.0f);
     {
         const wchar_t* mode = g_settings.armorTestMode == 1 ? L"force_pen" :
                               (g_settings.armorTestMode == 2 ? L"force_blunt" : L"off");
@@ -462,6 +464,11 @@ void WriteArmorSettingsIfMissing()
     writeBool(L"ui", L"debug_log", g_settings.armorDebugLog);
     writeBool(L"ui", L"log_verbose", g_settings.armorLogVerbose);
     writeBool(L"ui", L"log_to_file", g_settings.armorLogToFile);
+    {
+        wchar_t value[16]{};
+        swprintf_s(value, L"%d", g_settings.deadBodyBlockMs);
+        WritePrivateProfileStringW(L"general", L"dead_body_block_ms", value, g_configFile.c_str());
+    }
 }
 
 void SaveArmorOptions(const DK2ML_Option*, void*)
@@ -561,6 +568,7 @@ void ReloadArmorSettingsIfChanged()
     const bool wasEnabled = g_settings.armorEnabled;
     cfg::CopyArmorSettings(parsed, &g_settings);
     cfg::CopySoundSettings(parsed, &g_settings);
+    g_settings.deadBodyBlockMs = parsed.deadBodyBlockMs;
     SyncSoundUiFromSettings();
     SyncArmorUiFromSettings();
     if (!g_settings.armorEnabled) {
@@ -932,7 +940,7 @@ void AddOptions()
     armorEnabled.structSize = sizeof(DK2ML_Option);
     armorEnabled.type = DK2ML_OPTION_BOOL;
     armorEnabled.label = "Enable armor penetration";
-    armorEnabled.tooltip = "Master switch for armor penetration, shield blocking, blunt damage and limb damage fallback";
+    armorEnabled.tooltip = "Master switch for armor penetration, shield protection, blunt damage and limb damage fallback";
     armorEnabled.value = &g_settings.armorEnabled;
     armorEnabled.onChange = SaveArmorOptions;
     AddOption(armorEnabled);
@@ -1353,6 +1361,9 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     if (g_api && !g::HumanTryShootingFirearm.Resolved()) {
         g_api->Log("AI reactions disabled: AI::Human_TryShootingFirearm is missing in this game build");
     }
+    if (!g::EntityTemplate_physicalParams.Resolved() || !g::PhysicalParams_collisionFlags.Resolved()) {
+        g_api->Log("open-door bullet blocking disabled: authored door collision fields are missing in this game build");
+    }
 
     ResolvePaths(info);
     if (!LoadSettings()) {
@@ -1608,6 +1619,8 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
              g_settings.AttenuationAt(cfg::MAT_WOOD, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_METAL, 0) * 100.0f,
              g_settings.AttenuationAt(cfg::MAT_FENCE, 0) * 100.0f, g_settings.AttenuationAt(cfg::MAT_HUMAN, 0) * 100.0f,
              g_settings.effects ? 1 : 0);
+    api->Log("dead body blocking: %s, %d ms after death", g_settings.deadBodyBlockMs > 0 ? "on" : "off",
+             g_settings.deadBodyBlockMs);
     api->Log("wall breaching: %s, shot table: %s, hole radius %.2f m",
              g_settings.breakWalls && g_settings.wallBreachArea ? "enabled" : "disabled",
              g_settings.wallBreakMode == 1 ? "destruction" : "realistic",

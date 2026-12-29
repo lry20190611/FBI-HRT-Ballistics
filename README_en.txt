@@ -91,7 +91,18 @@ Features
 
 - Human bodies have a separate per-body chance, limited by armor_ap.
 
-- A shield carrier covers the target directly behind it: the damage of the blocked round is cancelled.
+- A dead human keeps blocking bullets as the human material for dead_body_block_ms milliseconds after death
+  (default 1000, 0 disables), simulating a round hitting the body before it has fully fallen. The corpse uses the
+  human pass-through roll and attenuation but its equipment is not consulted; the block disappears when the delay
+  expires.
+
+- Shotgun pellet loads are evaluated per pellet. 12GABuck is balanced close to 9x19 (wood 35% / human 15%);
+  12GABird keeps a lower but real chance (wood 15% / human 5%). Slugs and steel flechettes keep their dedicated
+  high-penetration profiles.
+
+- A shield carrier covers the target directly behind it: the damage of the blocked round is cancelled. Shield
+  coverage uses the game's ProtectionArc angle and coveragePercent roll; a covered hit is then settled with FHB's
+  armour penetration and reduction, with no blunt damage.
 
 - Friendly fire (on by default): with friendly_fire=1 (or the Modloader switch "Friendly fire (teammates)"), a round
 
@@ -121,9 +132,15 @@ Ammunition types
 
   stays on the base caliber.
 
-- JHP keeps a poor barrier chance even in large calibers, cannot pass through bodies, and breaks wooden doors in
+- JHP keeps a poor barrier chance even in large calibers, cannot pass through bodies, and its wood penetration is
 
-  fewer hits (6 instead of 12 or more).
+  well below the standard load of the same family (for example pistol JHP wood 20,3 vs 9x19 35,5); it still breaks
+
+  wooden doors in fewer hits (6 instead of 12 or more).
+
+- AP variants keep higher wall, wood, metal and human penetration than their standard family load and never fall
+
+  below the standard load on fences or soil (for example .338 AP wall 70,25,5; fullpower AP fence/soil 35,18,5).
 
 
 
@@ -159,13 +176,24 @@ Shields and armour
 
 ------------------
 
-- Shields are handled by the game and cover only a limited arc; body armour and helmets use the FHB armour module described below.
+- Shields use the game's native ProtectionArc selection and coveragePercent roll. Once coverage passes, FHB applies the
+  same armour penetration probability and damage reduction used for body armour; a blocked shield deals no blunt damage.
 
-- When a round actually hits the shield and is stopped, the damage that round would deal to the target directly behind
+- When a round actually hits the shield and is stopped, the later damage call on the target behind the carrier is
+  skipped outright (matched by the line of fire against the shield hit point), on both the server and the client, so
+  that target takes no damage and plays no zero-damage hit effect.
 
-  the carrier is cancelled (matched by the line of fire against the shield hit point, 150 ms window).
+- A round that is outside the active shield's arc, misses the coverage roll, or meets no active shield continues
+  normally.
 
-- Rounds arriving from outside the shield's coverage still hit the target behind; that is normal.
+- A penetrated shield keeps shield_ap_retention_percent of the remaining AP (default 90%); a penetrated torso armour
+  or helmet keeps armor_ap_retention_percent (default 95%). The current layer is still resolved with the incoming
+  AP, then the retained AP is used by later armour layers on the same wearer and by later targets on the same shot.
+
+- Residual damage and AP from penetrated shield and body-armour layers are carried to later targets. A layer that
+  blocks the round zeroes later hits on the same line of fire. Later targets then apply their own shield and armour
+  to the carried values. Both retention values are percentages in the [armor] section of penetration.ini; 100 keeps
+  the previous no-AP-loss behaviour.
 
 
 
@@ -191,7 +219,7 @@ Sections:
 
                 ricochet_angle, ricochet_damage, ricochet_damage_base, shield_block, compat_triview, break_action,
 
-                break_walls, wall_break_damage / type / force / path
+                break_walls, wall_break_damage / type / force / path, dead_body_block_ms
 
 [attenuation]   damage kept per crossing, per material
 [penetration_attenuation] armor-penetration value kept per crossing, per material

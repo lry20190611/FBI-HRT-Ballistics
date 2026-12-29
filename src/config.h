@@ -155,6 +155,9 @@ struct Settings {
     // 0: no human pass-through. 1: the game's own overpenetration flag, one body. 2: per-body rolls driven by the hit
     // list (with the flag still set, so a game that only honours the flag keeps working as before).
     int humanMode = 2;
+    // After a human dies, the body keeps acting as a MAT_HUMAN blocker for this many milliseconds (0 disables).
+    // Simulates rounds that hit a body before it has finished falling.
+    int deadBodyBlockMs = 1000;
     // Bullets from a trooper also damage teammates on the same side. The game's bullet filter normally removes them
     // from the ray, so the filter hook keeps them and the game settles the hit like any other.
     bool friendlyFire = true;
@@ -215,8 +218,8 @@ struct Settings {
     float ricochetCritChance = 1.0f;
     // Maximum scatter angle of the ricochet ray in any radial direction (a 2D cone, not a single elevation axis).
     float ricochetAngleJitterDeg = 2.0f;
-    // Shield carriers are one entity with their shield: never roll a body pass-through for them, the shield stops the
-    // bullet (the game's own shield collision does the rest).
+    // Shield protection uses the game's native ProtectionArc selection and coveragePercent roll. When coverage passes,
+    // the FHB armour-penetration table decides whether the round penetrates; a blocked shield deals no blunt damage.
     bool shieldBlocks = true;
     // Triview Assault replaces the aiming and firing path. When its DLL is in the process, drop the parts of this mod
     // that change human hit flags or the client damage path and keep only surface penetration.
@@ -272,6 +275,10 @@ struct Settings {
     bool armorLogToFile = false;
     bool armorUsesSurfaceRetention = true;
     bool bluntUsesSurfaceRetention = true;
+    // Share of the remaining ammo AP kept after a penetrated layer. 1.0 disables AP decay for that layer.
+    // Shield and body-armour/helmet values are percentages in the ini and fractions here.
+    float armorApRetention = 0.95f;
+    float shieldApRetention = 0.90f;
     int armorTestMode = 0; // 0 off, 1 force penetration, 2 force blunt
     SoundSettings sounds;
     // Damage kept per crossing, by layer: the first value for the first surface, the second for the second, the last
@@ -810,6 +817,13 @@ inline bool Parse(const std::string& text, Settings* out)
                 if (out->humanMode < 0 || out->humanMode > 2) {
                     out->humanMode = 2;
                 }
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "dead_body_block_ms")) {
+                out->deadBodyBlockMs = static_cast<int>(strtol(value.c_str(), nullptr, 10));
+                if (out->deadBodyBlockMs < 0) {
+                    out->deadBodyBlockMs = 0;
+                } else if (out->deadBodyBlockMs > 10000) {
+                    out->deadBodyBlockMs = 10000;
+                }
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_fire")) {
                 out->friendlyFire = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "friendly_fire_civilians")) {
@@ -1185,6 +1199,14 @@ inline bool Parse(const std::string& text, Settings* out)
                 out->armorUsesSurfaceRetention = value != "0";
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "blunt_uses_surface_retention")) {
                 out->bluntUsesSurfaceRetention = value != "0";
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_ap_retention_percent")) {
+                out->armorApRetention = static_cast<float>(strtod(value.c_str(), nullptr)) / 100.0f;
+                if (out->armorApRetention < 0.0f) out->armorApRetention = 0.0f;
+                if (out->armorApRetention > 1.0f) out->armorApRetention = 1.0f;
+            } else if (Settings::EqualsIgnoreCase(key.c_str(), "shield_ap_retention_percent")) {
+                out->shieldApRetention = static_cast<float>(strtod(value.c_str(), nullptr)) / 100.0f;
+                if (out->shieldApRetention < 0.0f) out->shieldApRetention = 0.0f;
+                if (out->shieldApRetention > 1.0f) out->shieldApRetention = 1.0f;
             } else if (Settings::EqualsIgnoreCase(key.c_str(), "armor_test_mode")) {
                 if (Settings::EqualsIgnoreCase(value.c_str(), "force_pen")) {
                     out->armorTestMode = 1;
@@ -1552,6 +1574,8 @@ inline void CopyArmorSettings(const Settings& src, Settings* dst)
     dst->armorLogToFile = src.armorLogToFile;
     dst->armorUsesSurfaceRetention = src.armorUsesSurfaceRetention;
     dst->bluntUsesSurfaceRetention = src.bluntUsesSurfaceRetention;
+    dst->armorApRetention = src.armorApRetention;
+    dst->shieldApRetention = src.shieldApRetention;
     dst->armorTestMode = src.armorTestMode;
 }
 
