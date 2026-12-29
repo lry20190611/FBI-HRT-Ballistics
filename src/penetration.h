@@ -7101,6 +7101,16 @@ struct PendingArmor {
     bool armorBlockedFxQueued = false;
     bool skipLimbFallback = false;
     bool armorPieceSeen = false;
+    // Limb fallback applied through Armor::TakeDamage's outDamage before native health subtraction (body armour
+    // coverage miss). The stored value mirrors the old late fallback for Damage.damage logging without rewriting
+    // health after the native incapacitation roll.
+    bool limbDamageApplied = false;
+    float limbDamage = 0.0f;
+    // Helmet hit that FHB judged as penetrated. The native second crit confirmation is forced to succeed so the
+    // crit flag stays set; the native code then applies 100 damage, which EntityDamagePre corrects back to
+    // helmetFinalDamage after health subtraction and the incapacitation roll.
+    bool helmetCritRetained = false;
+    float helmetFinalDamage = 0.0f;
     bool shieldBlocked = false;
     float penetrationAttenuation = 1.0f;
     void* damage = nullptr;
@@ -7732,7 +7742,29 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
     // must go through the FHB probability table.
     const bool nativePenetration = dk2ml::Result<uint8_t>(regs) == 0;
     if (!nativePenetration && *call.outDamage > 0.0f) {
-        return; // coverage miss: leave the fallback limb-damage case untouched
+        // Coverage miss: Human_Server::TakeDamage is about to subtract this outDamage from health and then roll
+        // incapacitation (which writes a -10000 health marker on success). Replace the native limb fallback here,
+        // before that subtraction. Overwriting health later (in EntityDamagePre) erased the marker and made every
+        // lethal limb hit kill outright.
+        if (!call.helmet && !call.shield && g_config->armorEnabled && g_config->armorLimbDamageEnabled &&
+            !g_armorHealthProbe.active && !g_pendingArmor.skipLimbFallback && !IsEnemyVip(call.target) &&
+            g_pendingArmor.damage && g::Damage_damage.Resolved() && g::Entity_health.Resolved()) {
+            const float fullDamage = g::Damage_damage(g_pendingArmor.damage);
+            const float limbDamage = fullDamage * (g_config->armorLimbDamagePercent / 100.0f);
+            if (fullDamage > 0.0f && limbDamage < fullDamage) {
+                *call.outDamage = limbDamage;
+                g_pendingArmor.limbDamageApplied = true;
+                g_pendingArmor.limbDamage = limbDamage;
+                g_armorHealthProbe = ArmorHealthProbe{};
+                g_armorHealthProbe.active = true;
+                g_armorHealthProbe.target = call.target;
+                g_armorHealthProbe.before = g_pendingArmor.beforeHealth;
+                g_armorHealthProbe.applied = limbDamage;
+                g_armorHealthProbe.limb = true;
+                RecordArmorClientResult(call.target, true, limbDamage, true);
+            }
+        }
+        return; // coverage miss
     }
     if (call.shield) {
         FinishShieldArmor(regs, call);
@@ -7783,7 +7815,16 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
                g::Vec3{-g_pendingArmor.direction.x, -g_pendingArmor.direction.y, -g_pendingArmor.direction.z}, true);
     }
     *call.outDamage = result.out.penetrated ? result.out.finalDamage : result.out.bluntDamage;
-    if (call.outCrit) {
+    if (call.helmet && result.out.penetrated && call.outCrit) {
+        // Only critical hits reach the helmet, so the crit already passed the native roll. The helmet was
+        // penetrated by FHB: keep the crit flag by forcing the native post-helmet confirmation to succeed. The
+        // native path then temporarily substitutes 100 damage; EntityDamagePre restores the FHB damage after the
+        // native health subtraction and incapacitation roll. Helmet blocks/blunt and torso armour still clear
+        // outCrit so their FHB damage cannot be replaced by the native 100-damage crit.
+        *call.outCrit = 100.0f;
+        g_pendingArmor.helmetCritRetained = true;
+        g_pendingArmor.helmetFinalDamage = result.out.finalDamage;
+    } else if (call.outCrit) {
         *call.outCrit = 0.0f;
     }
     if (result.out.penetrated) {
@@ -7853,7 +7894,8 @@ inline int EntityDamagePre(DK2ML_Regs* regs, void*)
         return DK2ML_CALL_ORIGINAL;
     }
     const bool critical = g::Damage_flagCritHit.Resolved() && g::Damage_flagCritHit(damage) != 0;
-    if (!g_armorHealthProbe.active && !g_pendingArmor.skipLimbFallback && !critical && !IsEnemyVip(target) &&
+    if (!g_armorHealthProbe.active && !g_pendingArmor.skipLimbFallback && !g_pendingArmor.limbDamageApplied &&
+        !critical && !IsEnemyVip(target) &&
         g_config->armorEnabled && g_config->armorLimbDamageEnabled &&
         g::Damage_damage.Resolved() && g::Entity_health.Resolved()) {
         bool coveragePassed = g_pendingArmor.armorPieceSeen;
@@ -7867,8 +7909,15 @@ inline int EntityDamagePre(DK2ML_Regs* regs, void*)
             const float nativeDamage = g::Damage_damage(damage);
             const float limbDamage = nativeDamage * (g_config->armorLimbDamagePercent / 100.0f);
             if (nativeDamage > 0.0f && limbDamage < nativeDamage) {
+                const float fhbHealth = g_pendingArmor.beforeHealth - limbDamage;
+                const float nativeHealth = g::Entity_health(target);
                 g::Damage_damage(damage) = limbDamage;
-                g::Entity_health(target) = g_pendingArmor.beforeHealth - limbDamage;
+                // Native Human_Server::TakeDamage has already applied its damage and may have set the -10000
+                // incapacitation marker. Keep that marker when FHB's limb damage is also lethal; otherwise the
+                // direct write would turn an incapacitated human into a dead one.
+                if (!(nativeHealth <= -9999.5f && fhbHealth <= 0.0f)) {
+                    g::Entity_health(target) = fhbHealth;
+                }
                 g_armorHealthProbe = ArmorHealthProbe{};
                 g_armorHealthProbe.active = true;
                 g_armorHealthProbe.target = target;
@@ -7877,6 +7926,24 @@ inline int EntityDamagePre(DK2ML_Regs* regs, void*)
                 g_armorHealthProbe.limb = true;
                 RecordArmorClientResult(target, true, limbDamage, true);
             }
+        }
+    }
+    if (g_pendingArmor.limbDamageApplied && !critical && g::Damage_damage.Resolved()) {
+        // Native health subtraction already used this value through Armor::TakeDamage's outDamage; mirror it into
+        // Damage.damage for downstream hooks/logging, as the previous late fallback did.
+        g::Damage_damage(damage) = g_pendingArmor.limbDamage;
+    }
+    if (g_pendingArmor.helmetCritRetained && critical && g::Entity_health.Resolved()) {
+        // The native path applied its forced 100-damage crit and ran the incapacitation roll with the retained crit
+        // flag. Restore the FHB helmet damage now; keep the -10000 incapacitation marker when the FHB damage is
+        // also lethal (otherwise a non-lethal FHB hit could leave a rolled marker behind).
+        const float fhbHealth = g_pendingArmor.beforeHealth - g_pendingArmor.helmetFinalDamage;
+        const float nativeHealth = g::Entity_health(target);
+        if (!(nativeHealth <= -9999.5f && fhbHealth <= 0.0f)) {
+            g::Entity_health(target) = fhbHealth;
+        }
+        if (g::Damage_damage.Resolved()) {
+            g::Damage_damage(damage) = g_pendingArmor.helmetFinalDamage;
         }
     }
     if (g_armorHealthProbe.active && g::Entity_health.Resolved()) {
