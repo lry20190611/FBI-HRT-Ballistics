@@ -157,7 +157,7 @@ struct Settings {
     int humanMode = 2;
     // After a human dies, the body keeps acting as a MAT_HUMAN blocker for this many milliseconds (0 disables).
     // Simulates rounds that hit a body before it has finished falling.
-    int deadBodyBlockMs = 1000;
+    int deadBodyBlockMs = 500;
     // Bullets from a trooper also damage teammates on the same side. The game's bullet filter normally removes them
     // from the ray, so the filter hook keeps them and the game settles the hit like any other.
     bool friendlyFire = true;

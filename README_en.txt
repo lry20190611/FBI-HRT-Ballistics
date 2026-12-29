@@ -92,7 +92,7 @@ Features
 - Human bodies have a separate per-body chance, limited by armor_ap.
 
 - A dead human keeps blocking bullets as the human material for dead_body_block_ms milliseconds after death
-  (default 1000, 0 disables), simulating a round hitting the body before it has fully fallen. The corpse uses the
+  (default 500, 0 disables), simulating a round hitting the body before it has fully fallen. The corpse uses the
   human pass-through roll and attenuation but its equipment is not consulted; the block disappears when the delay
   expires.
 
