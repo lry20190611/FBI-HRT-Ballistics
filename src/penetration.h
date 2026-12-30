@@ -7592,6 +7592,19 @@ inline ArmorPendingComputation ComputePendingArmor(void* target, bool helmet, vo
     return result;
 }
 
+// Damage carried into the current armor layer. After a penetrated shield or an earlier armor layer, these fields hold
+// the residual damage, while Damage::damage can still hold the pre-layer value. Limb fallback is an alternative to a
+// covered armor hit, so it must scale the same residual; using Damage::damage there would undo the shield reduction
+// (for example, 5.56 M855 shield PEN leaves 30.17, but an armored limb fallback on the raw 50.28 dealt 30.17 instead of
+// 18.10). Keep this in sync with the base damage used by ComputePendingArmor.
+inline float CarriedArmorDamage()
+{
+    if (!g_config) {
+        return 0.0f;
+    }
+    return g_config->armorUsesSurfaceRetention ? g_pendingArmor.retainedDamage : g_pendingArmor.rawDamage;
+}
+
 struct ArmorCallCapture {
     bool active = false;
     bool helmet = false;
@@ -7749,7 +7762,7 @@ inline void ArmorDamagePost(DK2ML_Regs* regs, void*)
         if (!call.helmet && !call.shield && g_config->armorEnabled && g_config->armorLimbDamageEnabled &&
             !g_armorHealthProbe.active && !g_pendingArmor.skipLimbFallback && !IsEnemyVip(call.target) &&
             g_pendingArmor.damage && g::Damage_damage.Resolved() && g::Entity_health.Resolved()) {
-            const float fullDamage = g::Damage_damage(g_pendingArmor.damage);
+            const float fullDamage = CarriedArmorDamage();
             const float limbDamage = fullDamage * (g_config->armorLimbDamagePercent / 100.0f);
             if (fullDamage > 0.0f && limbDamage < fullDamage) {
                 *call.outDamage = limbDamage;
@@ -7906,7 +7919,7 @@ inline int EntityDamagePre(DK2ML_Regs* regs, void*)
             coveragePassed = roll < g_config->armorUnarmoredCoveragePercent / 100.0f;
         }
         if (coveragePassed) {
-            const float nativeDamage = g::Damage_damage(damage);
+            const float nativeDamage = CarriedArmorDamage();
             const float limbDamage = nativeDamage * (g_config->armorLimbDamagePercent / 100.0f);
             if (nativeDamage > 0.0f && limbDamage < nativeDamage) {
                 const float fhbHealth = g_pendingArmor.beforeHealth - limbDamage;
