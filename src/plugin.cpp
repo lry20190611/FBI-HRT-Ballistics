@@ -80,6 +80,8 @@ float g_uiArmorCustomP0 = 15.0f;
 float g_uiArmorCustomP5 = 85.0f;
 float g_uiArmorReductionMaxPercent = 40.0f;
 float g_uiArmorCustomFullAdvantage = 5.0f;
+float g_uiArmorApRetentionPercent = 95.0f;
+float g_uiShieldApRetentionPercent = 90.0f;
 constexpr float kBulletDamageValues[6] = {1.0f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f};
 int g_uiBulletDamageChoice = 2;
 
@@ -130,6 +132,8 @@ void SyncArmorUiFromSettings()
     g_uiArmorCustomP5 = g_settings.armorCustomP5Percent;
     g_uiArmorReductionMaxPercent = g_settings.armorReductionMax * 100.0f;
     g_uiArmorCustomFullAdvantage = g_settings.armorCustomFullAdvantage;
+    g_uiArmorApRetentionPercent = g_settings.armorApRetention * 100.0f;
+    g_uiShieldApRetentionPercent = g_settings.shieldApRetention * 100.0f;
 }
 
 void SaveOptions(const DK2ML_Option*, void*)
@@ -486,6 +490,10 @@ void SaveArmorOptions(const DK2ML_Option*, void*)
     g_settings.armorCustomP5Percent = g_uiArmorCustomP5;
     g_settings.armorReductionMax = g_uiArmorReductionMaxPercent / 100.0f;
     g_settings.armorCustomFullAdvantage = g_uiArmorCustomFullAdvantage;
+    g_uiArmorApRetentionPercent = std::fmax(0.0f, std::fmin(100.0f, g_uiArmorApRetentionPercent));
+    g_uiShieldApRetentionPercent = std::fmax(0.0f, std::fmin(100.0f, g_uiShieldApRetentionPercent));
+    g_settings.armorApRetention = g_uiArmorApRetentionPercent / 100.0f;
+    g_settings.shieldApRetention = g_uiShieldApRetentionPercent / 100.0f;
     if (g_settings.armorBluntThroughput < 0.0f) g_settings.armorBluntThroughput = 0.0f;
     if (g_settings.armorBluntThroughput > 0.30f) g_settings.armorBluntThroughput = 0.30f;
     if (g_settings.armorBluntScale < 0.0f) g_settings.armorBluntScale = 0.0f;
@@ -531,6 +539,8 @@ void ResetArmorSection(const DK2ML_Option*, void*)
     g_settings.armorCustomP0Percent = defaults.armorCustomP0Percent;
     g_settings.armorCustomP5Percent = defaults.armorCustomP5Percent;
     g_settings.armorCustomFullAdvantage = defaults.armorCustomFullAdvantage;
+    g_settings.armorApRetention = defaults.armorApRetention;
+    g_settings.shieldApRetention = defaults.shieldApRetention;
     g_settings.armorDebugLog = defaults.armorDebugLog;
     g_settings.armorLogVerbose = defaults.armorLogVerbose;
     g_settings.armorLogToFile = defaults.armorLogToFile;
@@ -991,6 +1001,38 @@ void AddOptions()
     armorPreset.choiceCount = 4;
     armorPreset.onChange = SaveArmorOptions;
     AddOption(armorPreset);
+
+    DK2ML_Option retentionHeader{};
+    retentionHeader.structSize = sizeof(DK2ML_Option);
+    retentionHeader.type = DK2ML_OPTION_HEADER;
+    retentionHeader.label = "AP retention (all presets)";
+    AddOption(retentionHeader);
+
+    DK2ML_Option armorRetention{};
+    armorRetention.structSize = sizeof(DK2ML_Option);
+    armorRetention.type = DK2ML_OPTION_FLOAT;
+    armorRetention.label = "Body armor / helmet AP retention (%)";
+    armorRetention.tooltip =
+        "Percentage of armor penetration kept after penetrating body armor or a helmet (100 = no AP loss, default 95%)";
+    armorRetention.value = &g_uiArmorApRetentionPercent;
+    armorRetention.min = 0.0f;
+    armorRetention.max = 100.0f;
+    armorRetention.format = "%.1f%%";
+    armorRetention.onChange = SaveArmorOptions;
+    AddOption(armorRetention);
+
+    DK2ML_Option shieldRetention{};
+    shieldRetention.structSize = sizeof(DK2ML_Option);
+    shieldRetention.type = DK2ML_OPTION_FLOAT;
+    shieldRetention.label = "Shield AP retention (%)";
+    shieldRetention.tooltip =
+        "Percentage of armor penetration kept after penetrating a shield (100 = no AP loss, default 90%)";
+    shieldRetention.value = &g_uiShieldApRetentionPercent;
+    shieldRetention.min = 0.0f;
+    shieldRetention.max = 100.0f;
+    shieldRetention.format = "%.1f%%";
+    shieldRetention.onChange = SaveArmorOptions;
+    AddOption(shieldRetention);
 
     DK2ML_Option customArmorHeader{};
     customArmorHeader.structSize = sizeof(DK2ML_Option);

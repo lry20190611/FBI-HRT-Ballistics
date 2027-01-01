@@ -92,13 +92,13 @@ FBI HRT Ballistics（FBI HRT 弹道学）—— 子弹穿透 / 伤害衰减 / �
 - 已击穿盾牌或护甲层的剩余伤害和 AP 会继续传给同一穿戴者的后续护甲层、四肢回退和同一发命中的后续目标；
   如果某层把子弹挡下，同一弹道上的后续目标伤害清零。四肢回退按进入该层时的剩余伤害计算 limb_damage_percent，
   不会退回原始子弹伤害。后续目标再用自己的盾牌和护甲对这两个剩余值进行结算。两项保留率都是 penetration.ini 中 [armor]
-  段的百分比，设为 100 表示不扣 AP。
+  段的百分比，也可在编辑器的 Damage & general 页和游戏内 Armor penetration 面板中调整；设为 100 表示不扣 AP。
 
 护甲穿透与钝伤
 --------------
 - 护甲模块复用原版 coverage 掷骰，只处理“命中覆盖区且被护甲挡住”的原版事件，不重复掷 coverage。
 - 躯干甲按来弹方向选择 ProtectionArc，头盔使用 360° arc；穿透值使用弹药 ArmorPenetration 距离曲线，并回退到 caliber armor_ap 与 default_armor_ap。
-- 穿透概率使用连续曲线：realistic 和 hardcore 共用 diff<=-5 为 0%；-5 到 0 从 0% 升到 15%；0 到 +5 从 15% 升到 85%；+5 到 +10 从 85% 升到 100%；diff>=+10 为 100%。区间内每个 AP 值都连续计算，所以距离衰减产生的 51–55 等数值仍彼此不同，不会被归档成 5 点档位。Custom 使用同一形状，但同档和 +5 档击穿率可调（默认 15% 和 85%）；+10 档仍固定为 100%，护甲以下的上升段也固定。realistic 的护甲伤害衰减在同档为 40%，hardcore 为 60%，都在 diff +5 线性降到 0%。Custom 可调同档减伤（默认 40%）和完全免减伤所需 AP 优势（默认 +5）。vanilla 保留原来的 15 点衰减。防护 50 对应 NIJ III / M80，60 对应 NIJ IV，51–59 为 III+/III++ 中间等级。成功时使用 baseDamage×(1-reduction)，失败时保持 blocked 并施加钝伤。游戏内 “Armor penetration” 面板提供核心开关、四个 Custom 调节项和调试日志，高级参数仍在 penetration.ini。
+- 穿透概率使用连续曲线：realistic 和 hardcore 共用 diff<=-5 为 0%；-5 到 0 从 0% 升到 15%；0 到 +5 从 15% 升到 85%；+5 到 +10 从 85% 升到 100%；diff>=+10 为 100%。区间内每个 AP 值都连续计算，所以距离衰减产生的 51–55 等数值仍彼此不同，不会被归档成 5 点档位。Custom 使用同一形状，但同档和 +5 档击穿率可调（默认 15% 和 85%）；+10 档仍固定为 100%，护甲以下的上升段也固定。realistic 的护甲伤害衰减在同档为 40%，hardcore 为 60%，都在 diff +5 线性降到 0%。Custom 可调同档减伤（默认 40%）和完全免减伤所需 AP 优势（默认 +5）。vanilla 保留原来的 15 点衰减。防护 50 对应 NIJ III / M80，60 对应 NIJ IV，51–59 为 III+/III++ 中间等级。成功时使用 baseDamage×(1-reduction)，失败时保持 blocked 并施加钝伤。游戏内 “Armor penetration” 面板提供核心开关、防弹衣/头盔与盾牌 AP 保留率、四个 Custom 调节项和调试日志，高级参数仍在 penetration.ini。
 - 有护甲的目标未命中覆盖区且非暴击时按四肢命中结算，使用进入该层时剩余伤害的 limb_damage_percent（默认 60%；盾牌/更早护甲击穿后的剩余伤害会先继承）；没有护甲的目标使用可配置的无护甲 coverage 判定（默认 40%），该比例走四肢回退，其余正常全额。游戏内面板提供 Enable limb damage、Limb damage percent 和 Unarmored coverage percent。
 配置文件
 --------

@@ -129,7 +129,11 @@ namespace WallPenEditor
         public List<string> LimitExtras = new List<string>();
         public List<string> AttenuationExtras = new List<string>();
         public List<string> PenAttenuationExtras = new List<string>();
-        // Whole sections this editor has no widgets for (armor, penetration_source, ui, ...); appended verbatim on save.
+        // [armor] AP retention percentages; the other keys in that section are kept verbatim on save.
+        public string ArmorApRetention = "95";
+        public string ShieldApRetention = "90";
+        public List<string> ArmorExtras = new List<string>();
+        // Whole sections this editor has no widgets for (penetration_source, ui, sounds, ...); appended verbatim on save.
         public List<string> OtherSections = new List<string>();
 
         private static bool Eq(string a, string b)
@@ -211,6 +215,10 @@ namespace WallPenEditor
                     else if (Eq(name, "penetration_attenuation"))
                     {
                         section = "penetration_attenuation";
+                    }
+                    else if (Eq(name, "armor"))
+                    {
+                        section = "armor";
                     }
                     else if (Eq(name, "surfaces"))
                     {
@@ -300,6 +308,20 @@ namespace WallPenEditor
                         else if (Eq(key, "soil")) { model.PenAttenSoil = FirstInt(value, model.PenAttenSoil); model.PenAttenSoilRaw = value; }
                         else if (Eq(key, "glass")) { model.PenAttenGlass = FirstInt(value, model.PenAttenGlass); model.PenAttenGlassRaw = value; }
                         else { model.PenAttenuationExtras.Add(key + "=" + value); }
+                        break;
+                    case "armor":
+                        if (Eq(key, "armor_ap_retention_percent"))
+                        {
+                            model.ArmorApRetention = value.Length == 0 ? "95" : value;
+                        }
+                        else if (Eq(key, "shield_ap_retention_percent"))
+                        {
+                            model.ShieldApRetention = value.Length == 0 ? "90" : value;
+                        }
+                        else
+                        {
+                            model.ArmorExtras.Add(key + "=" + value);
+                        }
                         break;
                     case "surfaces":
                         SurfaceRow surface = new SurfaceRow();
@@ -394,6 +416,20 @@ namespace WallPenEditor
             return true;
         }
 
+        private static bool CheckPercent(string text, string what, List<string> errors)
+        {
+            float value;
+            if (string.IsNullOrEmpty(text) ||
+                !float.TryParse(text.Trim(), System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out value) ||
+                !(value >= 0f && value <= 100f))
+            {
+                errors.Add(what + ": enter a percentage from 0 to 100");
+                return false;
+            }
+            return true;
+        }
+
         public bool Validate(List<string> errors)
         {
             if (MaxObstacles < 1 || MaxObstacles > 8)
@@ -432,6 +468,8 @@ namespace WallPenEditor
             CheckChances(PenAttenPlasticRaw, "penetration kept plastic", errors);
             CheckChances(PenAttenSoilRaw, "penetration kept soil", errors);
             CheckChances(PenAttenGlassRaw, "penetration kept glass", errors);
+            CheckPercent(ArmorApRetention, "body armor / helmet AP retention", errors);
+            CheckPercent(ShieldApRetention, "shield AP retention", errors);
             if (Calibers.Count == 0)
             {
                 errors.Add("There is no caliber group");
@@ -653,6 +691,15 @@ namespace WallPenEditor
                 }
                 text.AppendLine();
             }
+            text.AppendLine("[armor]");
+            text.AppendLine("; armor penetration retained after penetrating body armor/helmet or a shield, percent");
+            text.AppendLine("armor_ap_retention_percent=" + (ArmorApRetention == null ? "95" : ArmorApRetention.Trim()));
+            text.AppendLine("shield_ap_retention_percent=" + (ShieldApRetention == null ? "90" : ShieldApRetention.Trim()));
+            foreach (string extra in ArmorExtras)
+            {
+                text.AppendLine(extra);
+            }
+            text.AppendLine();
             if (OtherSections.Count > 0)
             {
                 text.AppendLine();
@@ -733,6 +780,8 @@ namespace WallPenEditor
         private readonly TextBox _penAttenPlastic = new TextBox();
         private readonly TextBox _penAttenSoil = new TextBox();
         private readonly TextBox _penAttenGlass = new TextBox();
+        private readonly TextBox _armorApRetention = new TextBox();
+        private readonly TextBox _shieldApRetention = new TextBox();
         private readonly Label _status = new Label();
 
         private const string HelpText =
@@ -743,7 +792,7 @@ namespace WallPenEditor
             "  Calibers & chances - per-caliber penetration, breakage and ricochet multiplier\r\n" +
             "  Surfaces           - bind entity template names to materials\r\n" +
             "  Ammo mapping       - map ammunition template names to caliber groups\r\n" +
-            "  Damage & general   - global switches, layer retention and limits\r\n" +
+            "  Damage & general   - global switches, layer retention, armor/shield AP retention and limits\r\n" +
             "\r\n" +
             "Materials\r\n" +
             "  Every surface is an entity template name, bound to one material:\r\n" +
@@ -811,6 +860,8 @@ namespace WallPenEditor
             "  means 75% behind one wall, 55% behind two and 35% behind three.\r\n" +
             "  Penetration attenuation: share of armour-penetration value kept after each layer; it feeds\r\n" +
             "  later armour and shield rolls. Both lists accept up to 8 comma-separated percentages.\r\n" +
+            "  Armor / shield AP retention: share of AP kept after penetrating body armor or a helmet\r\n" +
+            "  (default 95%) and after a shield (default 90%). 100 = no AP loss.\r\n" +
             "\r\n" +
             "Ammo mapping\r\n" +
             "  Ammo template names are matched by part: the longest matching rule wins. Unmatched ammo\r\n" +
@@ -1783,6 +1834,8 @@ namespace WallPenEditor
             AddPairRow(grid, "thick metal (%)", _penAttenThickMetal, "armor steel (%)", _penAttenArmorSteel);
             AddPairRow(grid, "human (%)", _penAttenHuman, "plastic (%)", _penAttenPlastic);
             AddPairRow(grid, "soil (%)", _penAttenSoil, "glass (%)", _penAttenGlass);
+            AddHeaderRow(grid, "Armor & shield AP retention");
+            AddPairRow(grid, "body armor / helmet (%)", _armorApRetention, "shield (%)", _shieldApRetention);
             // Keep a filler row at the bottom; TableLayoutPanel otherwise stretches the last real row and moves
             // its centred label far below its numeric field.
             grid.RowCount = grid.RowStyles.Count + 1;
@@ -1794,13 +1847,14 @@ namespace WallPenEditor
             hint.Padding = new Padding(16, 0, 16, 4);
             hint.Text = "Damage kept / Penetration kept: comma-separated percentages by crossed layer.\r\n" +
                         "Example 75,55,35: first layer keeps 75%, second 55%, third 35%; the last value repeats.\r\n" +
-                        "Values are percentages kept; enter up to 8 values per material.";
+                        "Values are percentages kept; enter up to 8 values per material.\r\n" +
+                        "Armor / shield AP retention: AP kept after penetrating body armor/helmet or a shield (100 = no loss).";
             TableLayoutPanel outer = new TableLayoutPanel();
             outer.Dock = DockStyle.Fill;
             outer.ColumnCount = 1;
             outer.RowCount = 2;
             outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+            outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
             outer.Controls.Add(grid, 0, 0);
             outer.Controls.Add(hint, 0, 1);
             page.Controls.Add(outer);
@@ -2000,6 +2054,8 @@ namespace WallPenEditor
             SetListField(_penAttenPlastic, _model.PenAttenPlasticRaw, _model.PenAttenPlastic);
             SetListField(_penAttenSoil, _model.PenAttenSoilRaw, _model.PenAttenSoil);
             SetListField(_penAttenGlass, _model.PenAttenGlassRaw, _model.PenAttenGlass);
+            _armorApRetention.Text = _model.ArmorApRetention;
+            _shieldApRetention.Text = _model.ShieldApRetention;
 
             _caliberList.Items.Clear();
             foreach (CaliberRow row in _model.Calibers)
@@ -2340,6 +2396,8 @@ namespace WallPenEditor
             ReadListField(_penAttenPlastic, out _model.PenAttenPlasticRaw, out _model.PenAttenPlastic);
             ReadListField(_penAttenSoil, out _model.PenAttenSoilRaw, out _model.PenAttenSoil);
             ReadListField(_penAttenGlass, out _model.PenAttenGlassRaw, out _model.PenAttenGlass);
+            _model.ArmorApRetention = _armorApRetention.Text.Trim();
+            _model.ShieldApRetention = _shieldApRetention.Text.Trim();
             _model.Surfaces = new List<SurfaceRow>(_surfaceRows);
             _model.Ammo = new List<AmmoRow>(_ammoRows);
 
