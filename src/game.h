@@ -236,10 +236,9 @@ inline dk2ml::Field<int32_t> GameCommon_gameTime{"GameCommon", "m_gameTime", dk2
 inline dk2ml::Field<void*> Entity_pTemplate{"Entity_Common", "m_pTemplate"};
 inline dk2ml::Field<uint8_t> HumanTemplate_isVip{"Human_Template", "isVIP", dk2ml::Optional};
 inline dk2ml::Fn<void(void*, int)> GotoStop{"AI::sGoto::StopMoving", dk2ml::Optional};
-inline dk2ml::Fn<bool(void*)> ActionBreacherShotgun{"ActionWP_Server::ActionBreacherShotgun", dk2ml::Optional};
-inline dk2ml::Fn<bool(void*)> ActionBreacherShotgunEnd{"ActionWP_Server::ActionBreacherShotgunEnd",
-                                                        dk2ml::Optional};
-inline dk2ml::Fn<void*(void*)> ActionWP_GetOwner{"ActionWP_Server::GetOwner", dk2ml::Optional};
+// Queued by ActionWP_Server::ActionBreacherShotgun: waits out equipping and an empty reload, then calls Firearm::Fire.
+inline dk2ml::Fn<bool(void*, void*)> ProcessCmdDoorShotgun{"Human_Server::ProcessCmdDoorShotgun",
+                                                         dk2ml::Optional};
 inline dk2ml::Enum HumanCmdKnockedBack{"eHumanCommand", "HUMAN_CMD_KNOCKED_BACK", dk2ml::Optional};
 inline dk2ml::Field<uint8_t> GotoMoving{"AI::sGoto", "isMoving", dk2ml::Optional};
 inline dk2ml::Field<int32_t> Brain_eBrainType{"AI::Brain", "m_eBrainType", dk2ml::Optional};

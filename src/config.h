@@ -171,7 +171,8 @@ struct Settings {
     bool nameFallback = true;
     // true: actually break the surface through the game's damage path. false: only log that it would break.
     bool breakAction = true;
-    // Keep FHB from accumulating wooden-door break damage while a Breacher Shotgun is used for its native lock-break action.
+    // Keep FHB from accumulating wooden-door break damage on the shot fired by the native Breacher Shotgun lock-break
+    // command. Protection is attached to that shot, so a long or empty reload before it does not expire it.
     bool preserveBreacherDoors = true;
     // Walls only take a breach through Wall_Server, and that path still deletes the whole segment; keep walls solid and
     // break doors only unless this is turned on.

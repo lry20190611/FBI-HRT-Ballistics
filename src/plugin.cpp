@@ -1482,13 +1482,12 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         api->Log("sound camera attenuation unavailable: RenderGame=%d frustum=%d",
                  g::RenderGame.Resolved() ? 1 : 0, g::CameraComputeFrustumPoints.Resolved() ? 1 : 0);
     }
-    if (hooks && g::ActionBreacherShotgun.Resolved() && g::ActionWP_GetOwner.Resolved() &&
-        !dk2ml::Hook(api, g::ActionBreacherShotgun, pen::ActionBreacherPre)) {
-        api->Log("could not hook ActionWP_Server::ActionBreacherShotgun");
-    }
-    if (hooks && g::ActionBreacherShotgunEnd.Resolved() && g::ActionWP_GetOwner.Resolved() &&
-        !dk2ml::Hook(api, g::ActionBreacherShotgunEnd, pen::ActionBreacherEndPre)) {
-        api->Log("could not hook ActionWP_Server::ActionBreacherShotgunEnd");
+    if (hooks && g::ProcessCmdDoorShotgun.Resolved()) {
+        if (dk2ml::Hook(api, g::ProcessCmdDoorShotgun, pen::DoorShotgunPre, pen::DoorShotgunPost)) {
+            api->Log("breacher-door protection: per-shot hook on");
+        } else {
+            api->Log("could not hook Human_Server::ProcessCmdDoorShotgun; breacher-door protection is unavailable");
+        }
     }
     if (!hooks) {
         api->Log("could not install a game callback");

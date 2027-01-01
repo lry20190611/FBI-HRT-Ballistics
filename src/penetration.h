@@ -207,6 +207,9 @@ struct Shot {
     bool active = false;
     bool bullet = false;
     bool ai = false; // enemy AI shot; WallPen keeps its own AI/penetration path when present
+    // Fired inside Human_Server::ProcessCmdDoorShotgun, i.e. by the native breacher-shotgun door command. Tagging
+    // the actual shot keeps this protection independent of reload length and of the action's End callback.
+    bool breacherDoorShot = false;
     // First enemy hit after at least one surface was crossed: source for the Dev cover-reaction prototype.
     void* hitEnemy = nullptr;
     g::Vec3 hitEnemyPos{};
@@ -1301,8 +1304,6 @@ inline std::atomic<long> g_seenRay{0};
 inline std::atomic<long> g_seenVipPath{0};
 inline std::atomic<long> g_seenVipBounce{0};
 inline std::atomic<long> g_seenBreacherSkip{0};
-inline void* g_breacherHumans[8]{};
-inline unsigned long long g_breacherUntil[8]{};
 inline std::atomic<long> g_seenCross{0};
 inline std::atomic<long> g_seenDamage{0};
 inline std::atomic<long> g_seenBody{0};
@@ -2770,6 +2771,7 @@ inline void TraceReport(Trace& trace, int count, const char* reason)
 
 inline thread_local Shot g_shots[MAX_SHOTS];
 inline thread_local int g_shotDepth = 0;
+inline thread_local int g_doorShotgunDepth = 0;
 inline thread_local Trace g_traces[MAX_SHOTS];
 inline thread_local int g_traceDepth = 0;
 
@@ -4845,7 +4847,6 @@ inline void QueueNearbySupport(Shot* shot, Trace& trace)
 
 inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary = false);
 inline bool IsEnemyVip(void* entity);
-inline bool IsBreacherShotgunAction(void* human);
 
 // Scatter the reflected ray inside a small 2D cone around itself. Two perpendicular tangent axes are randomised
 // independently, so the deviation is genuinely 3D (not just an elevation angle from rotating around the wall normal).
@@ -5057,10 +5058,10 @@ inline void Apply(Trace& trace, int* count)
         }
         return;
     }
-    if (g_config->preserveBreacherDoors && IsBreacherShotgunAction(shot->owner)) {
+    if (g_config->preserveBreacherDoors && shot->breacherDoorShot) {
         if (g_seenBreacherSkip.fetch_add(1) < 8 && g_api) {
             const char* name = g::TemplateName(shot->owner);
-            g_api->Log("breacher action: FHB bullet penetration skipped for %s", name ? name : "?");
+            g_api->Log("breacher door shot: FHB bullet penetration skipped for %s", name ? name : "?");
         }
         return;
     }
@@ -5391,7 +5392,7 @@ inline void Apply(Trace& trace, int* count)
         // Enough bullets of this caliber break the surface. Only wood breaks: metal doors, gates and fences stay intact
         // no matter how many rounds hit them, and walls are not broken either.
         const int breakShots = settings.BreakShots(shot->caliber);
-        const bool breacherShotgun = IsBreacherShotgunAction(shot->owner);
+        const bool breacherShotgun = shot->breacherDoorShot;
         if (breakShots > 0 && material == cfg::MAT_WOOD &&
             !(g_config->preserveBreacherDoors && breacherShotgun)) {
             DamageTrack* track = TrackFor(surface);
@@ -6091,6 +6092,7 @@ inline int FirePre(DK2ML_Regs* regs, void*)
     Shot* shot = &g_shots[g_shotDepth++];
     *shot = Shot{};
     shot->active = true;
+    shot->breacherDoorShot = g_doorShotgunDepth > 0;
     regs->scratch[0] = 1;
     if (!firearm || !g::Firearm_shootsBullets(firearm)) {
         if (g_seenFire.fetch_add(1) == 0) {
@@ -6286,72 +6288,20 @@ inline float SegmentSegmentDistance(const g::Vec3& p1, const g::Vec3& q1, const 
 inline bool IsGamePaused();
 inline unsigned long long GameNow();
 
-inline bool IsBreacherShotgunAction(void* human)
+// ProcessCmdDoorShotgun is the callback queued by the native breacher-shotgun action. It runs the empty reload and
+// calls Firearm::Fire synchronously once the shotgun is ready. Marking only the shot fired inside this callback keeps
+// the protection on that shot regardless of reload duration, without touching later normal trigger pulls.
+inline int DoorShotgunPre(DK2ML_Regs*, void*)
 {
-    if (!human) {
-        return false;
-    }
-    const unsigned long long now = GameNow();
-    for (int i = 0; i < 8; ++i) {
-        if (g_breacherHumans[i] == human) {
-            if (IsGamePaused()) {
-                g_breacherUntil[i] = now + 2000;
-                return true;
-            }
-            if (g_breacherUntil[i] > now) {
-                return true;
-            }
-            g_breacherHumans[i] = nullptr;
-            g_breacherUntil[i] = 0;
-        }
-    }
-    return false;
-}
-
-inline void MarkBreacherHuman(void* human)
-{
-    if (!human) {
-        return;
-    }
-    const unsigned long long until = GameNow() + 2000;
-    for (int i = 0; i < 8; ++i) {
-        if (g_breacherHumans[i] == human) {
-            g_breacherUntil[i] = until;
-            return;
-        }
-        if (!g_breacherHumans[i]) {
-            g_breacherHumans[i] = human;
-            g_breacherUntil[i] = until;
-            return;
-        }
-    }
-}
-
-inline int ActionBreacherPre(DK2ML_Regs* regs, void*)
-{
-    if (!g::ActionWP_GetOwner.Resolved()) {
-        return DK2ML_CALL_ORIGINAL;
-    }
-    void* action = dk2ml::Arg<void*>(regs, 0);
-    void* human = g::ActionWP_GetOwner(action);
-    MarkBreacherHuman(human);
+    ++g_doorShotgunDepth;
     return DK2ML_CALL_ORIGINAL;
 }
 
-inline int ActionBreacherEndPre(DK2ML_Regs* regs, void*)
+inline void DoorShotgunPost(DK2ML_Regs*, void*)
 {
-    if (!g::ActionWP_GetOwner.Resolved()) {
-        return DK2ML_CALL_ORIGINAL;
+    if (g_doorShotgunDepth > 0) {
+        --g_doorShotgunDepth;
     }
-    void* action = dk2ml::Arg<void*>(regs, 0);
-    void* human = g::ActionWP_GetOwner(action);
-    for (int i = 0; i < 8; ++i) {
-        if (g_breacherHumans[i] == human) {
-            g_breacherHumans[i] = nullptr;
-            g_breacherUntil[i] = 0;
-        }
-    }
-    return DK2ML_CALL_ORIGINAL;
 }
 
 inline unsigned long long g_runningMs = 0;
@@ -6761,7 +6711,7 @@ inline int DetectEnemyVipPath(Trace& trace, int count, bool deferToPrimary)
     if (!g_config || !g_config->friendlyFire || !g_config->friendlyFireHvt) {
         return count;
     }
-    if (g_config->preserveBreacherDoors && IsBreacherShotgunAction(shot->owner)) {
+    if (g_config->preserveBreacherDoors && shot->breacherDoorShot) {
         return count;
     }
     if (!g::Human_typeList.Resolved() || !g::Entity_origin.Resolved() || !g::Entity_health.Resolved() ||
