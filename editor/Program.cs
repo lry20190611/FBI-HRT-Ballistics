@@ -1775,8 +1775,11 @@ namespace WallPenEditor
         {
             TabPage page = new TabPage("Damage & general");
             TableLayoutPanel grid = new TableLayoutPanel();
-            grid.Dock = DockStyle.Fill;
-            grid.AutoScroll = true;
+            // The grid must size to its rows inside a scrolling panel. AutoScroll directly on a Dock=Fill
+            // TableLayoutPanel with a filler percent row does not create a working scroll range here.
+            grid.AutoSize = true;
+            grid.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            grid.Dock = DockStyle.Top;
             grid.Padding = new Padding(16, 16, 16, 8);
             grid.ColumnCount = 4;
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
@@ -1836,26 +1839,24 @@ namespace WallPenEditor
             AddPairRow(grid, "soil (%)", _penAttenSoil, "glass (%)", _penAttenGlass);
             AddHeaderRow(grid, "Armor & shield AP retention");
             AddPairRow(grid, "body armor / helmet (%)", _armorApRetention, "shield (%)", _shieldApRetention);
-            // Keep a filler row at the bottom; TableLayoutPanel otherwise stretches the last real row and moves
-            // its centred label far below its numeric field.
-            grid.RowCount = grid.RowStyles.Count + 1;
-            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
             Label hint = new Label();
             hint.AutoSize = false;
             hint.Dock = DockStyle.Fill;
             hint.Padding = new Padding(16, 0, 16, 4);
-            hint.Text = "Damage kept / Penetration kept: comma-separated percentages by crossed layer.\r\n" +
-                        "Example 75,55,35: first layer keeps 75%, second 55%, third 35%; the last value repeats.\r\n" +
-                        "Values are percentages kept; enter up to 8 values per material.\r\n" +
-                        "Armor / shield AP retention: AP kept after penetrating body armor/helmet or a shield (100 = no loss).";
+            hint.Text = "Damage kept / Penetration kept: comma-separated percentages per crossed layer (up to 8; last repeats).\r\n" +
+                        "Armor / shield AP retention: 100 keeps all remaining AP; defaults 95% body armor/helmet and 90% shield.";
+            Panel scroller = new Panel();
+            scroller.Dock = DockStyle.Fill;
+            scroller.AutoScroll = true;
+            scroller.Controls.Add(grid);
             TableLayoutPanel outer = new TableLayoutPanel();
             outer.Dock = DockStyle.Fill;
             outer.ColumnCount = 1;
             outer.RowCount = 2;
             outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
-            outer.Controls.Add(grid, 0, 0);
+            outer.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            outer.Controls.Add(scroller, 0, 0);
             outer.Controls.Add(hint, 0, 1);
             page.Controls.Add(outer);
             return page;
