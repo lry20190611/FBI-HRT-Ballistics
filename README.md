@@ -37,7 +37,7 @@ To install from this repository while also building it, use the path layout unde
 
 FHB can run the F7 AI panel's status actions when a bullet hits a human and can override that ammo's base damage, critical chance and armor penetration for the hit. This is a new rule document, not an edit to an `<Ammo>` template, and the file name is free. Put any `*.xml` under a mod's `equipment` folder; FHB loads documents whose root element is `<BulletEffectRules>` from the game's `data/equipment` and from `mods`, `mods_upload` and Workshop mods. The game's own equipment loader ignores that custom root.
 
-The bundled [equipment/bullet_effects_hrt.xml](equipment/bullet_effects_hrt.xml) example contains:
+The bundled [equipment/bullet_effects_fhb.xml](equipment/bullet_effects_fhb.xml) contains all available effect descriptions in its comments; its active rule is:
 
 ```xml
 <BulletEffectRules>
@@ -70,6 +70,7 @@ The rule replaces the taser's base damage, critical chance and armor penetration
 
 Notes:
 
+- A separate phase after `ForceSurrender` or `ForceUnsurrender` waits until `m_isSurrendered` reaches the requested state and the native surrender command sequence drains before running. This preserves the gap between two manual F7 clicks; `time="-1"` intentionally keeps effects in the same phase without waiting. To make the same hit arrest the target after the stun, add `<Effect type="ForceArrest" time="0"/>` as another separate phase.
 - A phase runs only if its target human is still alive and in the server human list. Dead, removed or reused entity pointers are skipped.
 - Effects require FHB to be enabled, `hook_damage=1`, and the game to be running (not paused or replaying). `Force Arrest` uses the F7 target selection: the first living player after the target in the server list, and the native command establishes the arrest/follow relationship. `Force VIP Reached` acts on a player-side target exactly like the F7 button (or, when a player's bullet hits a non-player, uses the bullet owner as actor and the hit human as partner); it skips if no valid player-side actor exists.
 - Changes are read at plugin initialization; fully restart the game after adding or editing rule XML. The init log reports rule/phase/effect counts and errors, and the first hits log `bullet rule hit: ammo=... target=... phases=...`.

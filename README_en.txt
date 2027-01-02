@@ -53,7 +53,7 @@ template is edited). A document can bind the F7 AI panel's status actions to an 
 hit, and override that ammo's base damage, criticalChance and armorPenetration for the hit. The game's equipment loader
 ignores the custom root.
 
-The bundled equipment\bullet_effects_hrt.xml example sets HRT_NeedlePrick_Taser damage/criticalChance/armorPenetration
+The bundled equipment\bullet_effects_fhb.xml example sets HRT_NeedlePrick_Taser damage/criticalChance/armorPenetration
 to zero, runs ForceSurrender on the hit and then Stun for 15000 ms on the next phase. Its priority -1 lets another
 mod override the same ammo with a normal priority 0 rule.
 
@@ -61,7 +61,9 @@ Supported effect types: Pin, Suppress, Clear Suppression, Stun, Burn, Knockback 
 Force Surrender, Force Unsurrender, Force VIP Reached and Force Arrest. All time and duration values are in
 milliseconds. For an effect, time="-1" joins the previous phase (simultaneous), time="0" starts the next phase on the
 following game frame, and a positive time is a delay in milliseconds after the previous phase. Stun/Burn duration
-defaults to 1000 and 3000 ms. Higher-priority rules win for
+defaults to 1000 and 3000 ms. A separate phase after ForceSurrender/ForceUnsurrender waits for the native surrender
+command to finish before the next phase runs; time="-1" is truly simultaneous, and another separate ForceArrest phase
+auto-arrests after the stun. Higher-priority rules win for
 the same ammo. Changes require a full game restart. Full syntax and notes: README.md / README.zh-CN.md.
 
 

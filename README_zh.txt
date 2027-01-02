@@ -27,13 +27,14 @@ FHB 还会从任意 equipment XML 读取新的 <BulletEffectRules> 文档（文�
 F7 AI 面板的状态操作绑定到某种弹药，在命中后按时间轴分阶段执行，并可覆盖该弹药的基础 damage、criticalChance
 和 armorPenetration。游戏自身的装备加载器会忽略这个自定义根节点。
 
-仓库自带的 equipment\bullet_effects_hrt.xml 示例会把 HRT_NeedlePrick_Taser 的伤害、暴击和穿甲覆盖为零，在命中时执行
+仓库自带的 equipment\bullet_effects_fhb.xml 示例会把 HRT_NeedlePrick_Taser 的伤害、暴击和穿甲覆盖为零，在命中时执行
 ForceSurrender，下一阶段执行 15000 毫秒（15 秒）的 Stun。它的 priority=-1 允许其它模组用默认优先级 0 的规则覆盖同一种弹药。
 
 支持的效果：Pin、Suppress、Clear Suppression、Stun、Burn、Knockback Right、Knockback Down、Force Surrender、
 Force Unsurrender、Force VIP Reached、Force Arrest。所有 time 和 duration 的单位都是毫秒。time="-1" 表示与上一效果
 同阶段（同时），time="0" 表示下一阶段并在下一游戏帧执行，正数表示在上一阶段之后延迟多少毫秒。Stun/Burn 的
-duration 默认 1000 和 3000 毫秒。
+duration 默认 1000 和 3000 毫秒。ForceSurrender/ForceUnsurrender 后面的独立阶段会等待原生投降命令完成后再执行；
+time="-1" 才是真正同阶段同时执行。若要在眩晕后自动逮捕，再增加一个独立的 ForceArrest 阶段。
 同一种弹药由高优先级规则生效。修改 XML 后必须完全重启游戏。完整语法和说明见 README.md / README.zh-CN.md。
 
 功能

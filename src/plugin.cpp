@@ -1630,11 +1630,12 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
     api->Log("bullet effects: %d ammo rule(s), %d phase(s), %d effect(s) from %d XML document(s); scanned %d XML file(s), %d duplicate definition(s), %d error(s)",
              bulletRuleSummary.rules, bulletRuleSummary.phases, bulletRuleSummary.effects, bulletRuleSummary.documents,
              bulletRuleSummary.filesScanned, bulletRuleSummary.duplicates, bulletRuleSummary.errors);
-    api->Log("bullet effect commands: stun=%d burn=%d knockback=%d surrender=%d vip=%d arrest=%d suppression=%d threshold=%d damageHook=%d",
+    api->Log("bullet effect commands: stun=%d burn=%d knockback=%d surrender=%d surrenderCmd=%d vip=%d arrest=%d suppression=%d threshold=%d damageHook=%d",
              g::CmdStun.Resolved() ? 1 : 0, g::CmdBurn.Resolved() ? 1 : 0, g::CmdKnockback.Resolved() ? 1 : 0,
-             g::CmdQueueSurrender.Resolved() ? 1 : 0, g::CmdSelfEnableVIPControl.Resolved() ? 1 : 0,
-             g::CmdQueueArrest.Resolved() ? 1 : 0, g::Human_suppressionAmount.Resolved() ? 1 : 0,
-             g::SuppressedThresholdStart.Resolved() ? 1 : 0, g_settings.hookDamage ? 1 : 0);
+             g::CmdQueueSurrender.Resolved() ? 1 : 0, g::HumanCmdSurrender.Resolved() ? 1 : 0,
+             g::CmdSelfEnableVIPControl.Resolved() ? 1 : 0, g::CmdQueueArrest.Resolved() ? 1 : 0,
+             g::Human_suppressionAmount.Resolved() ? 1 : 0, g::SuppressedThresholdStart.Resolved() ? 1 : 0,
+             g_settings.hookDamage ? 1 : 0);
     if (!g_settings.hookDamage) {
         api->Log("bullet effects disabled: penetration.ini hook_damage=0 (the hit hook is required)");
     }

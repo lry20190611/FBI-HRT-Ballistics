@@ -6375,16 +6375,21 @@ inline unsigned long long GameNow()
 struct PendingBulletPhase {
     unsigned long long dueMs = 0;
     unsigned long long sequence = 0;
+    unsigned long long timeline = 0;
     void* target = nullptr;
     uint32_t targetId = 0;
     void* owner = nullptr;
     uint32_t ownerId = 0;
     std::string ammo;
     std::vector<bulletfx::EffectStep> steps;
+    int8_t requireSurrender = -1;
+    bool gateStarted = false;
+    unsigned long long gateStartMs = 0;
 };
 
 inline std::vector<PendingBulletPhase> g_pendingBulletPhases;
 inline unsigned long long g_pendingBulletSequence = 0;
+inline unsigned long long g_pendingBulletTimeline = 0;
 
 inline void ClearPendingBulletEffects()
 {
@@ -6412,6 +6417,71 @@ inline void* FindLiveHuman(void* target, uint32_t id)
         return g::Entity_id(human) == id && g::Entity_health(human) > 0.0f ? human : nullptr;
     }
     return nullptr;
+}
+
+inline bool HasQueuedHumanCommand(void* human, int32_t type)
+{
+    if (!human || !g::Human_commandsQueue.Resolved() || !g::CommandQueue_data.Resolved() ||
+        !g::CommandQueue_head.Resolved() || !g::CommandQueue_tail.Resolved()) {
+        return false;
+    }
+    unsigned char* queue = reinterpret_cast<unsigned char*>(human) + g::Human_commandsQueue.Offset();
+    const int32_t dataAt = g::CommandQueue_data.Offset();
+    const uint32_t head = g::CommandQueue_head(queue);
+    const uint32_t tail = g::CommandQueue_tail(queue);
+    if (tail < head || tail - head > 32) {
+        return false;
+    }
+    for (uint32_t i = head; i < tail; ++i) {
+        const g::Command* command = reinterpret_cast<const g::Command*>(
+            queue + dataAt + static_cast<size_t>(i & 31u) * sizeof(g::Command));
+        if (command->type == type) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool HumanCommandQueueEmpty(void* human)
+{
+    if (!human || !g::Human_commandsQueue.Resolved() || !g::CommandQueue_head.Resolved() ||
+        !g::CommandQueue_tail.Resolved()) {
+        return true;
+    }
+    unsigned char* queue = reinterpret_cast<unsigned char*>(human) + g::Human_commandsQueue.Offset();
+    const uint32_t head = g::CommandQueue_head(queue);
+    const uint32_t tail = g::CommandQueue_tail(queue);
+    if (tail < head || tail - head > 32) {
+        return true;
+    }
+    return head == tail;
+}
+
+inline bool SurrenderGateMet(void* target, int8_t requiredState)
+{
+    if (!target || requiredState < 0) {
+        return true;
+    }
+    if (!g::Human_isSurrendered.Resolved()) {
+        return true; // no safe field to inspect; do not stop the timeline
+    }
+    const bool surrendered = g::Human_isSurrendered(target) != 0;
+    if (surrendered != (requiredState == 1)) {
+        return false;
+    }
+    // ProcessCmdSurrender sets m_isSurrendered when the command starts, then keeps the command while the surrender
+    // delay runs. Wait until both the flag and the command are finished; otherwise CmdStun can insert its high-priority
+    // status command ahead of the still-pending surrender step and the target never reaches the F7 click state.
+    if (g::HumanCmdSurrender.Resolved() &&
+        HasQueuedHumanCommand(target, static_cast<int32_t>(g::HumanCmdSurrender.Get()))) {
+        return false;
+    }
+    // CmdQueueSurrender also queues holster/crouch/movement commands after the surrender command. Let that whole
+    // sequence drain before the next phase, matching the state at which the player would press the next F7 button.
+    if (!HumanCommandQueueEmpty(target)) {
+        return false;
+    }
+    return true;
 }
 
 inline void LogBulletEffectUnavailable(const char* command)
@@ -6622,6 +6692,7 @@ inline void QueueBulletRuleHit(const bulletfx::Rule* rule, Shot* shot, void* tar
         const uint32_t id = g::Entity_id(target);
         const uint32_t ownerId = shot->ownerId;
         const unsigned long long now = GameNow();
+        const unsigned long long timeline = g_pendingBulletTimeline++;
         for (const bulletfx::EffectPhase& phase : rule->phases) {
             if (g_pendingBulletPhases.size() >= 8192) {
                 static std::atomic<long> logs{0};
@@ -6633,12 +6704,14 @@ inline void QueueBulletRuleHit(const bulletfx::Rule* rule, Shot* shot, void* tar
             PendingBulletPhase pending;
             pending.dueMs = now + phase.delayMs;
             pending.sequence = g_pendingBulletSequence++;
+            pending.timeline = timeline;
             pending.target = target;
             pending.targetId = id;
             pending.owner = shot->owner;
             pending.ownerId = ownerId;
             pending.ammo = rule->ammo;
             pending.steps = phase.steps;
+            pending.requireSurrender = phase.requireSurrender;
             g_pendingBulletPhases.push_back(std::move(pending));
         }
         static std::atomic<long> logs{0};
@@ -6680,9 +6753,24 @@ inline void RunPendingBulletEffects()
     std::vector<PendingBulletPhase> remaining;
     remaining.reserve(g_pendingBulletPhases.size());
     std::vector<void*> touched;
+    std::vector<unsigned long long> blockedTimelines;
     bool ranAny = false;
+    auto timelineBlocked = [&](unsigned long long timeline) {
+        return std::find(blockedTimelines.begin(), blockedTimelines.end(), timeline) != blockedTimelines.end();
+    };
+    auto blockTimeline = [&](unsigned long long timeline) {
+        if (!timelineBlocked(timeline)) {
+            blockedTimelines.push_back(timeline);
+        }
+    };
+    constexpr unsigned long long surrenderGateTimeoutMs = 3000;
     for (PendingBulletPhase& pending : g_pendingBulletPhases) {
+        if (timelineBlocked(pending.timeline)) {
+            remaining.push_back(std::move(pending));
+            continue;
+        }
         if (pending.dueMs > now) {
+            blockTimeline(pending.timeline);
             remaining.push_back(std::move(pending));
             continue;
         }
@@ -6698,8 +6786,27 @@ inline void RunPendingBulletEffects()
         if (std::find(touched.begin(), touched.end(), target) != touched.end()) {
             // A 0-second stage follows the previous stage on the next game frame. This is what makes
             // ForceSurrender -> Stun two ordered actions instead of two command writes in the same tick.
+            blockTimeline(pending.timeline);
             remaining.push_back(std::move(pending));
             continue;
+        }
+        if (pending.requireSurrender >= 0 && !SurrenderGateMet(target, pending.requireSurrender)) {
+            if (!pending.gateStarted) {
+                pending.gateStarted = true;
+                pending.gateStartMs = now;
+            }
+            if (now - pending.gateStartMs < surrenderGateTimeoutMs) {
+                blockTimeline(pending.timeline);
+                remaining.push_back(std::move(pending));
+                continue;
+            }
+            static std::atomic<long> gateLogs{0};
+            if (g_api && gateLogs.fetch_add(1) < 8) {
+                const char* name = g::TemplateName(target);
+                g_api->Log("bullet effect: surrender transition for %s did not finish within %llu ms; continuing "
+                           "with the next stage (ammo=%s)",
+                           name ? name : "?", surrenderGateTimeoutMs, pending.ammo.c_str());
+            }
         }
         bool needsOwner = false;
         for (const bulletfx::EffectStep& step : pending.steps) {
@@ -8712,6 +8819,7 @@ inline void ResetAllState()
     g_traceDepth = 0;
     g_pendingBulletPhases.clear();
     g_pendingBulletSequence = 0;
+    g_pendingBulletTimeline = 0;
     g_probing = 0;
     g_fxCount = 0;
     g_tracerCount = 0;

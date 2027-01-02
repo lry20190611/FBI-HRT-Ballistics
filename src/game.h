@@ -240,6 +240,7 @@ inline dk2ml::Fn<void(void*, int)> GotoStop{"AI::sGoto::StopMoving", dk2ml::Opti
 inline dk2ml::Fn<bool(void*, void*)> ProcessCmdDoorShotgun{"Human_Server::ProcessCmdDoorShotgun",
                                                          dk2ml::Optional};
 inline dk2ml::Enum HumanCmdKnockedBack{"eHumanCommand", "HUMAN_CMD_KNOCKED_BACK", dk2ml::Optional};
+inline dk2ml::Enum HumanCmdSurrender{"eHumanCommand", "HUMAN_CMD_SURRENDER", dk2ml::Optional};
 inline dk2ml::Field<uint8_t> GotoMoving{"AI::sGoto", "isMoving", dk2ml::Optional};
 inline dk2ml::Field<int32_t> Brain_eBrainType{"AI::Brain", "m_eBrainType", dk2ml::Optional};
 inline dk2ml::Field<void*> BrainNPC_currentBehavior{"AI::BrainNPC", "m_currentBehavior", dk2ml::Optional};

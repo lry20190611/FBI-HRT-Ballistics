@@ -25,6 +25,9 @@
 //                   0 = next phase, processed on the next game frame (immediately after)
 //                   positive = that many milliseconds after the previous phase
 // Stun/Burn take duration in milliseconds (defaults: 1000 and 3000, matching F7).
+// A separate phase that follows ForceSurrender/ForceUnsurrender waits for that native command to finish changing
+// m_isSurrendered and the commanded surrender sequence to drain before it runs. This reproduces the gap between two manual F7 clicks; putting the effects in the same
+// phase with time="-1" explicitly requests simultaneous execution without that wait.
 // If several files define the same ammo, the higher priority wins; at equal priority the later file wins. FHB's bundled
 // example uses priority="-1" so another mod's normal priority 0 rule overrides it without touching FHB's file.
 
@@ -85,6 +88,10 @@ struct EffectStep {
 struct EffectPhase {
     uint64_t delayMs = 0;
     std::vector<EffectStep> steps;
+    // -1: no wait, 0: wait until the previous phase has made the target unsurrendered, 1: wait until surrendered.
+    // A separate phase after ForceSurrender/ForceUnsurrender inherits this requirement. FHB also waits for the native
+    // surrender command sequence to drain, not merely for the flag, so CmdStun cannot preempt the transition.
+    int8_t requireSurrender = -1;
 };
 
 struct Rule {
@@ -542,6 +549,19 @@ struct ParsedDocument {
     std::vector<std::string> messages;
 };
 
+inline int8_t SurrenderRequirementAfter(const EffectPhase& phase)
+{
+    int8_t want = -1;
+    for (const EffectStep& step : phase.steps) {
+        if (step.kind == EffectKind::ForceSurrender) {
+            want = 1;
+        } else if (step.kind == EffectKind::ForceUnsurrender) {
+            want = 0;
+        }
+    }
+    return want;
+}
+
 inline ParsedDocument ParseDocument(const std::string& text, const std::string& source)
 {
     ParsedDocument result;
@@ -695,6 +715,7 @@ inline ParsedDocument ParseDocument(const std::string& text, const std::string& 
                 }
                 EffectPhase phase;
                 phase.delayMs = phaseDelay;
+                phase.requireSurrender = SurrenderRequirementAfter(rule.phases.back());
                 phase.steps.push_back(step);
                 rule.phases.push_back(std::move(phase));
                 previousDelay = phaseDelay;

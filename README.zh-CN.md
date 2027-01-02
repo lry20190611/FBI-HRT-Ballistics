@@ -37,7 +37,7 @@
 
 FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在该次命中中覆盖弹药的基础伤害、暴击率和穿甲数据。这是新增的独立规则文档，**不是修改任何 `<Ammo>` 弹药模板**，文件名也可以任意取。把任意 `*.xml` 放到某个模组的 `equipment` 目录即可；FHB 会从游戏的 `data/equipment`，以及 `mods`、`mods_upload`、创意工坊模组的 `equipment` 中读取根节点为 `<BulletEffectRules>` 的文档。游戏自身的装备加载器会忽略这个自定义根节点。
 
-仓库自带的 [equipment/bullet_effects_hrt.xml](equipment/bullet_effects_hrt.xml) 示例：
+仓库自带的 [equipment/bullet_effects_fhb.xml](equipment/bullet_effects_fhb.xml) 在注释中写明了所有可用效果和属性说明；当前生效规则为：
 
 ```xml
 <BulletEffectRules>
@@ -70,6 +70,7 @@ FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在
 
 说明：
 
+- `ForceSurrender` 或 `ForceUnsurrender` 后面的独立阶段会先等 `m_isSurrendered` 达到要求、且原生投降命令序列全部执行完，再执行下一阶段。这保留了手动两次点击 F7 之间的间隔；`time="-1"` 表示明确要求把效果放在同一阶段、不等待。若希望同一次命中在眩晕后自动逮捕，再增加一个独立阶段：`<Effect type="ForceArrest" time="0"/>`。
 - 阶段执行时要求目标人类仍然存活并仍在服务器人类列表中；死亡、被移除或指针被复用时会跳过。
 - 需要启用 FHB、`hook_damage=1`，且游戏处于运行状态（暂停和回放时不执行）。`Force Arrest` 复刻 F7 的目标选择：在服务器列表中寻找目标之后的第一名存活玩家，由原生命令建立逮捕/跟随关系。`Force VIP Reached` 对玩家阵营目标按 F7 按钮方式执行；玩家子弹命中非玩家时，用子弹所有者作为执行者、命中目标作为伙伴；找不到合法玩家执行者时跳过。
 - 规则只在插件初始化时读取；新增或修改 XML 后必须完全重启游戏。初始化日志会报告规则/阶段/效果数量与错误，前几次命中会输出 `bullet rule hit: ammo=... target=... phases=...`。
