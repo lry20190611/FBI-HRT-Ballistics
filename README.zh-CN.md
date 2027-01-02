@@ -59,7 +59,7 @@ FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在
 - `name`：必填，弹药模板名，例如 `HRT_NeedlePrick_Taser`。
 - `enabled`：`1`（默认）或 `0`。
 - `priority`：默认 `0`；多个文件定义同一种弹药时高优先级生效，同优先级则扫描顺序靠后的文件生效。
-- `damage`、`criticalChance`、`armorPenetration`：覆盖弹药的基础数值。省略某个属性就保留模板原值。`criticalChance` 为百分比（0–100），伤害和 AP 使用与 `<Damage>`、`<ArmorPenetration>` 相同的数值尺度。覆盖在 FHB 全局子弹伤害倍率之后、表面衰减和护甲结算之前应用，所以覆盖为零后整个流程都保持为零。
+- `damage`、`criticalChance`、`armorPenetration`：三项都遵循同一规则：`0` 归零；`1` 或省略该属性则保持弹药模板原值、距离曲线和正常的 FHB 衰减；其它非负数值为绝对值覆盖，分别使用 `<Damage>`、`CriticalChancePercent`（百分比 0–100）和 `<ArmorPenetration>` 的数值尺度。覆盖在 FHB 全局子弹伤害倍率之后、表面衰减和护甲结算之前应用，所以覆盖为零后整个流程都保持为零。
 
 `Effect` 属性：
 

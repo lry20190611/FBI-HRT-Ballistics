@@ -15,15 +15,19 @@
                     equal priority the later-scanned file wins. This example uses priority="-1", so another mod can
                     override it with a normal priority 0 rule.
   enabled           Optional, 1 to enable (default), 0 to disable the whole rule.
-  damage            Optional override of the ammo's base damage, using the same scale as Ammo/Params/Damage.
-                    Zero is allowed.
-  criticalChance    Optional override of the critical chance in percent, 0 to 100, using the same scale as
-                    CriticalChancePercent. Zero is allowed.
-  armorPenetration  Optional override of armor penetration, using the same scale as ArmorPenetration.
-                    Zero is allowed.
-                    Omitting an override keeps that value from the ammo template. Overrides are applied after FHB's
-                    global bullet-damage multiplier and before surface attenuation and armor resolution. Once damage,
-                    critical chance or armor penetration is overridden to zero, it stays zero for that hit.
+  damage            Optional. 0 zeroes the ammo's base damage. 1 or omitted keeps the ammo template's damage.
+                    Any other non-negative value overrides the base damage with that absolute value, using the same
+                    scale as Ammo/Params/Damage.
+  criticalChance    Optional. 0 zeroes the critical chance. 1 or omitted keeps the ammo template's critical chance
+                    and its distance curve. Any other non-negative value overrides it with that absolute percentage
+                    (0 to 100), using the same scale as CriticalChancePercent.
+  armorPenetration  Optional. 0 zeroes armor penetration. 1 or omitted keeps the ammo template's armor penetration
+                    and its distance curve. Any other non-negative value overrides it with that absolute value, using
+                    the same scale as ArmorPenetration.
+                    These overrides are applied after FHB's global bullet-damage multiplier and before surface
+                    attenuation and armor resolution. When an override is 1 or omitted, the ammo template value is
+                    left untouched, so its distance attenuation and all normal FHB attenuation still apply. A zero
+                    override stays zero through the rest of the hit.
 
   Effect attributes and timing
   ============================

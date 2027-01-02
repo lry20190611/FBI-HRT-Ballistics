@@ -14,10 +14,11 @@
 // </BulletEffectRules>
 //
 // Override attributes replace the ammo's base value for hits from this rule:
-//   damage             same scale as Ammo/Params/Damage
+//   damage             0 = zero damage; 1 or omitted = keep the ammo template value; other values = absolute override
 //   criticalChance     percent, same scale as CriticalChancePercent
 //   armorPenetration   same scale as ArmorPenetration
-// Omitted attributes leave the ammo template untouched.
+// For all three overrides: 0 zeroes the stat, 1 or omission keeps the ammo template value (including its distance
+// curve and later FHB attenuation), and any other non-negative value is an absolute constant override.
 //
 // Effect time and duration are milliseconds. Effect time is measured from the previous effect phase:
 //   first effect:  0/-1 = at the hit time (executes on the next game frame), positive = ms after the hit
@@ -626,10 +627,25 @@ inline ParsedDocument ParseDocument(const std::string& text, const std::string& 
             present = true;
         };
         parseFloat({"damage"}, "damage", 0.0, 1.0e9, rule.damage, rule.hasDamage);
+        // For all three stat overrides, 1 is an explicit "keep the template value" sentinel so a rule can zero a stat
+        // with 0 and later restore the ammo's original curve without deleting the attribute. Other non-negative values
+        // remain absolute overrides.
+        if (rule.hasDamage && rule.damage == 1.0f) {
+            rule.hasDamage = false;
+            rule.damage = 0.0f;
+        }
         parseFloat({"criticalChance", "criticalChancePercent", "critical", "crit", "critChance"}, "criticalChance", 0.0,
                    100.0, rule.criticalChance, rule.hasCriticalChance);
         parseFloat({"armorPenetration", "ap"}, "armorPenetration", 0.0, 1.0e9, rule.armorPenetration,
                    rule.hasArmorPenetration);
+        if (rule.hasCriticalChance && rule.criticalChance == 1.0f) {
+            rule.hasCriticalChance = false;
+            rule.criticalChance = 0.0f;
+        }
+        if (rule.hasArmorPenetration && rule.armorPenetration == 1.0f) {
+            rule.hasArmorPenetration = false;
+            rule.armorPenetration = 0.0f;
+        }
 
         bool havePhase = false;
         uint64_t previousDelay = 0;

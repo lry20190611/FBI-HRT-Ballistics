@@ -59,7 +59,7 @@ The rule replaces the taser's base damage, critical chance and armor penetration
 - `name` — required ammo template name, for example `HRT_NeedlePrick_Taser`.
 - `enabled` — `1` (default) or `0`.
 - `priority` — default `0`; the higher priority wins when several files define the same ammo, and at equal priority the later scanned file wins.
-- `damage`, `criticalChance`, `armorPenetration` — absolute overrides of the ammo's base values. Omit an attribute to leave that template value unchanged. `criticalChance` is percent (0–100); damage and AP use the same scale as `<Damage>` and `<ArmorPenetration>`. The override is applied after FHB's global bullet-damage multiplier and before surface attenuation and armor resolution, so zero stays zero through the rest of the hit.
+- `damage`, `criticalChance`, `armorPenetration` — for each stat, `0` zeroes it; `1` or omitting the attribute keeps the ammo template's value, distance curve and normal FHB attenuation; any other non-negative value is an absolute override at the same scale as `<Damage>`, `CriticalChancePercent` (percent, 0–100), or `<ArmorPenetration>` respectively. Overrides are applied after FHB's global bullet-damage multiplier and before surface attenuation and armor resolution, so zero stays zero through the rest of the hit.
 
 `Effect` attributes:
 

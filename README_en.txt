@@ -57,6 +57,9 @@ The bundled equipment\bullet_effects_fhb.xml example sets HRT_NeedlePrick_Taser 
 to zero, runs ForceSurrender on the hit and then Stun for 15000 ms on the next phase. Its priority -1 lets another
 mod override the same ammo with a normal priority 0 rule.
 
+For damage, criticalChance and armorPenetration, 0 zeroes the stat while 1 or omission keeps the ammo template's
+value, distance curve and normal FHB attenuation. Any other non-negative value remains an absolute override.
+
 Supported effect types: Pin, Suppress, Clear Suppression, Stun, Burn, Knockback Right, Knockback Down,
 Force Surrender, Force Unsurrender, Force VIP Reached and Force Arrest. All time and duration values are in
 milliseconds. For an effect, time="-1" joins the previous phase (simultaneous), time="0" starts the next phase on the

@@ -30,6 +30,9 @@ F7 AI 面板的状态操作绑定到某种弹药，在命中后按时间轴分�
 仓库自带的 equipment\bullet_effects_fhb.xml 示例会把 HRT_NeedlePrick_Taser 的伤害、暴击和穿甲覆盖为零，在命中时执行
 ForceSurrender，下一阶段执行 15000 毫秒（15 秒）的 Stun。它的 priority=-1 允许其它模组用默认优先级 0 的规则覆盖同一种弹药。
 
+damage、criticalChance、armorPenetration 三项都遵循同一规则：写 0 会归零；写 1 或省略则保持弹药模板原值、
+距离曲线和正常的 FHB 衰减；其它非负数值仍是绝对值覆盖。
+
 支持的效果：Pin、Suppress、Clear Suppression、Stun、Burn、Knockback Right、Knockback Down、Force Surrender、
 Force Unsurrender、Force VIP Reached、Force Arrest。所有 time 和 duration 的单位都是毫秒。time="-1" 表示与上一效果
 同阶段（同时），time="0" 表示下一阶段并在下一游戏帧执行，正数表示在上一阶段之后延迟多少毫秒。Stun/Burn 的
