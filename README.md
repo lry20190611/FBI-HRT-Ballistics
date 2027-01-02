@@ -47,12 +47,12 @@ The bundled [equipment/bullet_effects_hrt.xml](equipment/bullet_effects_hrt.xml)
         criticalChance="0"
         armorPenetration="0">
     <Effect type="ForceSurrender" time="0"/>
-    <Effect type="Stun" time="0" duration="15"/>
+    <Effect type="Stun" time="0" duration="15000"/>
   </Ammo>
 </BulletEffectRules>
 ```
 
-The rule replaces the taser's base damage, critical chance and armor penetration with zero, applies `Force Surrender` on the hit, then runs `Stun` for 15 seconds as the next phase. `priority="-1"` lets another mod override this ammo with a normal rule (priority 0) in its own equipment XML.
+The rule replaces the taser's base damage, critical chance and armor penetration with zero, applies `Force Surrender` on the hit, then runs `Stun` for 15,000 ms (15 seconds) as the next phase. `priority="-1"` lets another mod override this ammo with a normal rule (priority 0) in its own equipment XML.
 
 `Ammo` attributes:
 
@@ -64,8 +64,8 @@ The rule replaces the taser's base damage, critical chance and armor penetration
 `Effect` attributes:
 
 - `type` — one of `Pin`, `Suppress`, `Clear Suppression`, `Stun`, `Burn`, `Knockback Right`, `Knockback Down`, `Force Surrender`, `Force Unsurrender`, `Force VIP Reached`, `Force Arrest`. Matching ignores case, spaces, `-` and `_`. These call the same native game functions or edit the same suppression field as the F7 buttons; `Knockback Right` uses `(1.75, 0, 0)`, `Knockback Down` uses `(0, 0, 1.75)`, both with force `1000`.
-- `time` — default `0`. For the first effect, 0 or −1 targets the hit time (the hit hook queues it and it executes on the next game frame); a positive number is seconds after the hit. For later effects: `-1` joins the previous phase (effects in that phase run in document order), `0` starts the next phase and runs on the following game frame, and a positive number starts that many seconds after the previous phase's scheduled time.
-- `duration` — for `Stun` and `Burn`, in seconds. Defaults are 1 second and 3 seconds, matching the F7 buttons.
+- `time` — milliseconds, default `0`. For the first effect, 0 or −1 targets the hit time (the hit hook queues it and it executes on the next game frame); a positive number is milliseconds after the hit. For later effects: `-1` joins the previous phase (effects in that phase run in document order), `0` starts the next phase and runs on the following game frame, and a positive number starts that many milliseconds after the previous phase's scheduled time.
+- `duration` — for `Stun` and `Burn`, in milliseconds. Defaults are 1000 ms for Stun and 3000 ms for Burn, matching the F7 buttons.
 - `enabled` — `1` (default) or `0`.
 
 Notes:

@@ -54,13 +54,14 @@ hit, and override that ammo's base damage, criticalChance and armorPenetration f
 ignores the custom root.
 
 The bundled equipment\bullet_effects_hrt.xml example sets HRT_NeedlePrick_Taser damage/criticalChance/armorPenetration
-to zero, runs ForceSurrender on the hit and then Stun for 15 seconds on the next phase. Its priority -1 lets another
+to zero, runs ForceSurrender on the hit and then Stun for 15000 ms on the next phase. Its priority -1 lets another
 mod override the same ammo with a normal priority 0 rule.
 
 Supported effect types: Pin, Suppress, Clear Suppression, Stun, Burn, Knockback Right, Knockback Down,
-Force Surrender, Force Unsurrender, Force VIP Reached and Force Arrest. For an effect, time="-1" joins the previous
-phase (simultaneous), time="0" starts the next phase on the following game frame, and a positive time is a delay in
-seconds after the previous phase. Stun/Burn duration is in seconds (defaults 1 and 3). Higher-priority rules win for
+Force Surrender, Force Unsurrender, Force VIP Reached and Force Arrest. All time and duration values are in
+milliseconds. For an effect, time="-1" joins the previous phase (simultaneous), time="0" starts the next phase on the
+following game frame, and a positive time is a delay in milliseconds after the previous phase. Stun/Burn duration
+defaults to 1000 and 3000 ms. Higher-priority rules win for
 the same ammo. Changes require a full game restart. Full syntax and notes: README.md / README.zh-CN.md.
 
 

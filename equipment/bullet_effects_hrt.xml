@@ -16,6 +16,6 @@
         criticalChance="0"
         armorPenetration="0">
     <Effect type="ForceSurrender" time="0"/>
-    <Effect type="Stun" time="0" duration="15"/>
+    <Effect type="Stun" time="0" duration="15000"/>
   </Ammo>
 </BulletEffectRules>

@@ -47,12 +47,12 @@ FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在
         criticalChance="0"
         armorPenetration="0">
     <Effect type="ForceSurrender" time="0"/>
-    <Effect type="Stun" time="0" duration="15"/>
+    <Effect type="Stun" time="0" duration="15000"/>
   </Ammo>
 </BulletEffectRules>
 ```
 
-这条规则把电击弹的基础伤害、暴击率和穿甲覆盖为零；命中后的第一阶段执行 `Force Surrender`，下一阶段执行 15 秒的 `Stun`。`priority="-1"` 允许其它模组在自己的 equipment XML 中用默认优先级 0 的规则覆盖同一种弹药。
+这条规则把电击弹的基础伤害、暴击率和穿甲覆盖为零；命中后的第一阶段执行 `Force Surrender`，下一阶段执行 15000 毫秒（15 秒）的 `Stun`。`priority="-1"` 允许其它模组在自己的 equipment XML 中用默认优先级 0 的规则覆盖同一种弹药。
 
 `Ammo` 属性：
 
@@ -64,8 +64,8 @@ FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在
 `Effect` 属性：
 
 - `type`：`Pin`、`Suppress`、`Clear Suppression`、`Stun`、`Burn`、`Knockback Right`、`Knockback Down`、`Force Surrender`、`Force Unsurrender`、`Force VIP Reached`、`Force Arrest`。匹配时忽略大小写、空格、`-` 和 `_`。这些操作复现 F7 按钮：调用同一原生函数，或直接修改同一个压制值字段；`Knockback Right` 使用向量 `(1.75, 0, 0)`，`Knockback Down` 使用 `(0, 0, 1.75)`，力度都是 `1000`。
-- `time`：默认 `0`。第一个效果填 0 或 −1 表示按命中时刻触发（命中钩子排队，下一次游戏帧执行），正数表示命中后经过多少秒。后续效果：`-1` 加入上一阶段（同一阶段内按 XML 顺序执行），`0` 新建下一阶段并在下一游戏帧执行，正数表示在上一阶段计划时刻之后多少秒执行。
-- `duration`：`Stun` 和 `Burn` 的持续时间，单位秒；默认分别为 1 秒和 3 秒，与 F7 按钮一致。
+- `time`：单位为毫秒，默认 `0`。第一个效果填 0 或 −1 表示按命中时刻触发（命中钩子排队，下一次游戏帧执行），正数表示命中后经过多少毫秒。后续效果：`-1` 加入上一阶段（同一阶段内按 XML 顺序执行），`0` 新建下一阶段并在下一游戏帧执行，正数表示在上一阶段计划时刻之后多少毫秒执行。
+- `duration`：`Stun` 和 `Burn` 的持续时间，单位为毫秒；默认分别为 1000 毫秒和 3000 毫秒，与 F7 按钮一致。
 - `enabled`：`1`（默认）或 `0`。
 
 说明：

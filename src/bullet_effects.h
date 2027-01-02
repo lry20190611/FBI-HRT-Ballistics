@@ -9,7 +9,7 @@
 // <BulletEffectRules>
 //   <Ammo name="HRT_NeedlePrick_Taser" priority="-1" damage="0" criticalChance="0" armorPenetration="0">
 //     <Effect type="ForceSurrender" time="0"/>
-//     <Effect type="Stun" time="0" duration="15"/>
+//     <Effect type="Stun" time="0" duration="15000"/>
 //   </Ammo>
 // </BulletEffectRules>
 //
@@ -19,12 +19,12 @@
 //   armorPenetration   same scale as ArmorPenetration
 // Omitted attributes leave the ammo template untouched.
 //
-// Effect time is measured from the previous effect phase:
-//   first effect:  0/-1 = at the hit time (executes on the next game frame), positive = seconds after the hit
+// Effect time and duration are milliseconds. Effect time is measured from the previous effect phase:
+//   first effect:  0/-1 = at the hit time (executes on the next game frame), positive = ms after the hit
 //   later effects: -1 = same phase as the previous effect (simultaneous)
 //                   0 = next phase, processed on the next game frame (immediately after)
-//                   positive = that many seconds after the previous phase
-// Stun/Burn take duration in seconds (defaults: 1s and 3s, matching F7).
+//                   positive = that many milliseconds after the previous phase
+// Stun/Burn take duration in milliseconds (defaults: 1000 and 3000, matching F7).
 // If several files define the same ammo, the higher priority wins; at equal priority the later file wins. FHB's bundled
 // example uses priority="-1" so another mod's normal priority 0 rule overrides it without touching FHB's file.
 
@@ -43,7 +43,7 @@
 namespace bulletfx {
 
 inline constexpr const char* kDocumentElement = "BulletEffectRules";
-inline constexpr double kMaxSeconds = 7.0 * 24.0 * 3600.0; // one week: keeps millisecond values safely in range
+inline constexpr double kMaxMilliseconds = 7.0 * 24.0 * 3600.0 * 1000.0; // one week
 
 enum class EffectKind : uint8_t {
     Pin,
@@ -477,12 +477,12 @@ inline bool ParseBool(const std::string& value, bool& out)
     return false;
 }
 
-inline bool SecondsToMilliseconds(double seconds, uint64_t& out)
+inline bool ToMilliseconds(double value, uint64_t& out)
 {
-    if (!std::isfinite(seconds) || seconds < 0.0 || seconds > kMaxSeconds) {
+    if (!std::isfinite(value) || value < 0.0 || value > kMaxMilliseconds) {
         return false;
     }
-    out = static_cast<uint64_t>(std::llround(seconds * 1000.0));
+    out = static_cast<uint64_t>(std::llround(value));
     return true;
 }
 
@@ -638,31 +638,31 @@ inline ParsedDocument ParseDocument(const std::string& text, const std::string& 
                 continue;
             }
 
-            double timeSeconds = 0.0;
+            double timeMs = 0.0;
             if (const detail::Attribute* attr = detail::FindAttribute(effect, "time")) {
-                if (!detail::ParseDouble(attr->value, timeSeconds) || timeSeconds > kMaxSeconds) {
+                if (!detail::ParseDouble(attr->value, timeMs) || timeMs > kMaxMilliseconds) {
                     error(effect.position, "Effect has an invalid time value");
                     continue;
                 }
             }
-            if (timeSeconds < -1.0) {
-                error(effect.position, "Effect time must be -1, 0, or a positive number of seconds");
+            if (timeMs < -1.0) {
+                error(effect.position, "Effect time must be -1, 0, or a positive number of milliseconds");
                 continue;
             }
 
             EffectStep step;
             step.kind = kind;
             if (kind == EffectKind::Stun || kind == EffectKind::Burn) {
-                double durationSeconds = kind == EffectKind::Stun ? 1.0 : 3.0;
+                double durationValueMs = kind == EffectKind::Stun ? 1000.0 : 3000.0;
                 if (const detail::Attribute* attr = detail::FindAttribute(effect, "duration")) {
-                    if (!detail::ParseDouble(attr->value, durationSeconds) || durationSeconds <= 0.0 ||
-                        durationSeconds > kMaxSeconds) {
+                    if (!detail::ParseDouble(attr->value, durationValueMs) || durationValueMs <= 0.0 ||
+                        durationValueMs > kMaxMilliseconds) {
                         error(effect.position, "Effect has an invalid duration value");
                         continue;
                     }
                 }
                 uint64_t durationMs = 0;
-                if (!detail::SecondsToMilliseconds(durationSeconds, durationMs) || durationMs > 2147483647ull) {
+                if (!detail::ToMilliseconds(durationValueMs, durationMs) || durationMs > 2147483647ull) {
                     error(effect.position, "Effect duration is out of range");
                     continue;
                 }
@@ -671,7 +671,7 @@ inline ParsedDocument ParseDocument(const std::string& text, const std::string& 
 
             if (!havePhase) {
                 uint64_t delay = 0;
-                if (timeSeconds > 0.0 && !detail::SecondsToMilliseconds(timeSeconds, delay)) {
+                if (timeMs > 0.0 && !detail::ToMilliseconds(timeMs, delay)) {
                     error(effect.position, "Effect time is out of range");
                     continue;
                 }
@@ -681,13 +681,13 @@ inline ParsedDocument ParseDocument(const std::string& text, const std::string& 
                 rule.phases.push_back(std::move(phase));
                 previousDelay = delay;
                 havePhase = true;
-            } else if (timeSeconds < 0.0) {
+            } else if (timeMs < 0.0) {
                 rule.phases.back().steps.push_back(step);
             } else {
                 uint64_t phaseDelay = previousDelay;
-                if (timeSeconds > 0.0) {
+                if (timeMs > 0.0) {
                     uint64_t add = 0;
-                    if (!detail::SecondsToMilliseconds(timeSeconds, add)) {
+                    if (!detail::ToMilliseconds(timeMs, add)) {
                         error(effect.position, "Effect time is out of range");
                         continue;
                     }
