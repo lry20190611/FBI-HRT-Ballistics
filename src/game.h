@@ -336,6 +336,17 @@ inline dk2ml::Field<uint8_t> Human_isArrested{"Human_Server", "m_isArrested", dk
 inline dk2ml::Field<uint8_t> Human_isControlable{"Human_Server", "m_isControlable", dk2ml::Optional};
 inline dk2ml::Field<int32_t> Human_suppressedStatus{"Human_Server", "m_suppressedStatus", dk2ml::Optional};
 inline dk2ml::Field<float> Human_suppressionAmount{"Human_Server", "m_suppressionAmount", dk2ml::Optional};
+// F7 AI panel's developer status controls. Pin/Suppress/Clear Suppression edit m_suppressionAmount directly; the
+// remaining button actions use these native commands so command ordering and client synchronisation stay vanilla.
+inline dk2ml::Global<float> SuppressedThresholdStart{"g_suppressedThresholdStart", dk2ml::Optional};
+inline dk2ml::Fn<void(void*, int32_t)> CmdStun{"Human_Server::CmdStun", dk2ml::Optional};
+inline dk2ml::Fn<void(void*, int32_t)> CmdBurn{"Human_Server::CmdBurn", dk2ml::Optional};
+inline dk2ml::Fn<void(void*, Vec3, int32_t)> CmdKnockback{"Human_Server::CmdKnockback", dk2ml::Optional};
+inline dk2ml::Fn<void(void*, bool)> CmdQueueSurrender{"Human_Server::CmdQueueSurrender", dk2ml::Optional};
+inline dk2ml::Fn<void(void*, void*)> CmdSelfEnableVIPControl{"Human_Server::CmdSelfEnableVIPControl",
+                                                        dk2ml::Optional};
+inline dk2ml::Fn<void(void*, const void*, bool)> CmdQueueArrest{"Human_Server::CmdQueueArrest",
+                                                                     dk2ml::Optional};
 inline dk2ml::Fn<void(void*, const Vec3*)> CmdAimInDirection{"Human_Server::CmdAimInDirection",
                                                               dk2ml::Optional};
 inline dk2ml::Fn<void(void*)> Human_ReadyFirearm{"?Human_ReadyFirearm@AI@@YAXPEAVHuman_Server@@@Z",

@@ -12,6 +12,7 @@
 - **护甲：**躯干/头盔防护弧、弹药 AP 距离曲线、护甲减伤、钝伤、四肢回退和持盾者掩护。盾牌/护甲被击穿后的剩余伤害和 AP 会继续传给同一穿戴者的后续护甲层、四肢回退和同一发子弹命中的后续目标；四肢回退也基于进入该层时的剩余伤害，不会再按原始子弹伤害重复计算。被挡下则停止传播。AP 保留默认盾牌 90%、躯干甲/头盔 95%，可在编辑器、游戏内 Armor penetration 面板和 penetration.ini 中调整。Custom 预设可在游戏内面板调整同档与 +5 档击穿率、同档减伤和完全免减伤所需 AP 优势。
 - **友军伤害：**队友、平民/人质、HVT 分别由独立设置控制；支持其他模组的不同 group 的 `GOODGUY` 单位。
 - **AI 反应：**敌人被穿透射击或压制后可躲避或还击；听到门口动静时会隔着关闭的门开火。
+- **子弹命中触发 F7 状态：**新增的 `<BulletEffectRules>` XML 可以把 F7 调试面板的状态操作绑定到某种弹药，在命中后按时间轴多段执行，并可覆盖该弹药的基础伤害、暴击率和穿甲数据，不需要改动弹药模板 XML。
 - **命中音效：**材质命中、人体命中、护甲格挡、跳弹和近失弹 whiz。详见[音效](#音效)。
 - **工具：**游戏内设置面板、独立配置编辑器、配置生成器和自动弹药扫描器。
 
@@ -31,6 +32,47 @@
 4. 不要把 `FHB_Ballistics.dll` 再放进 `mods_native`，否则会覆盖本包中的版本。
 
 如果要在仓库内重新构建并安装，请按[从源码构建](#从源码构建)的目录布局操作，然后运行 `install.ps1`。它会把测试/创意工坊上传用的完整目录准备到 `<DoorKickers2>\mods_upload\FBI HRT Ballistics`。
+
+## 子弹命中触发 F7 状态（XML）
+
+FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在该次命中中覆盖弹药的基础伤害、暴击率和穿甲数据。这是新增的独立规则文档，**不是修改任何 `<Ammo>` 弹药模板**，文件名也可以任意取。把任意 `*.xml` 放到某个模组的 `equipment` 目录即可；FHB 会从游戏的 `data/equipment`，以及 `mods`、`mods_upload`、创意工坊模组的 `equipment` 中读取根节点为 `<BulletEffectRules>` 的文档。游戏自身的装备加载器会忽略这个自定义根节点。
+
+仓库自带的 [equipment/bullet_effects_hrt.xml](equipment/bullet_effects_hrt.xml) 示例：
+
+```xml
+<BulletEffectRules>
+  <Ammo name="HRT_NeedlePrick_Taser"
+        priority="-1"
+        damage="0"
+        criticalChance="0"
+        armorPenetration="0">
+    <Effect type="ForceSurrender" time="0"/>
+    <Effect type="Stun" time="0" duration="15"/>
+  </Ammo>
+</BulletEffectRules>
+```
+
+这条规则把电击弹的基础伤害、暴击率和穿甲覆盖为零；命中后的第一阶段执行 `Force Surrender`，下一阶段执行 15 秒的 `Stun`。`priority="-1"` 允许其它模组在自己的 equipment XML 中用默认优先级 0 的规则覆盖同一种弹药。
+
+`Ammo` 属性：
+
+- `name`：必填，弹药模板名，例如 `HRT_NeedlePrick_Taser`。
+- `enabled`：`1`（默认）或 `0`。
+- `priority`：默认 `0`；多个文件定义同一种弹药时高优先级生效，同优先级则扫描顺序靠后的文件生效。
+- `damage`、`criticalChance`、`armorPenetration`：覆盖弹药的基础数值。省略某个属性就保留模板原值。`criticalChance` 为百分比（0–100），伤害和 AP 使用与 `<Damage>`、`<ArmorPenetration>` 相同的数值尺度。覆盖在 FHB 全局子弹伤害倍率之后、表面衰减和护甲结算之前应用，所以覆盖为零后整个流程都保持为零。
+
+`Effect` 属性：
+
+- `type`：`Pin`、`Suppress`、`Clear Suppression`、`Stun`、`Burn`、`Knockback Right`、`Knockback Down`、`Force Surrender`、`Force Unsurrender`、`Force VIP Reached`、`Force Arrest`。匹配时忽略大小写、空格、`-` 和 `_`。这些操作复现 F7 按钮：调用同一原生函数，或直接修改同一个压制值字段；`Knockback Right` 使用向量 `(1.75, 0, 0)`，`Knockback Down` 使用 `(0, 0, 1.75)`，力度都是 `1000`。
+- `time`：默认 `0`。第一个效果填 0 或 −1 表示按命中时刻触发（命中钩子排队，下一次游戏帧执行），正数表示命中后经过多少秒。后续效果：`-1` 加入上一阶段（同一阶段内按 XML 顺序执行），`0` 新建下一阶段并在下一游戏帧执行，正数表示在上一阶段计划时刻之后多少秒执行。
+- `duration`：`Stun` 和 `Burn` 的持续时间，单位秒；默认分别为 1 秒和 3 秒，与 F7 按钮一致。
+- `enabled`：`1`（默认）或 `0`。
+
+说明：
+
+- 阶段执行时要求目标人类仍然存活并仍在服务器人类列表中；死亡、被移除或指针被复用时会跳过。
+- 需要启用 FHB、`hook_damage=1`，且游戏处于运行状态（暂停和回放时不执行）。`Force Arrest` 复刻 F7 的目标选择：在服务器列表中寻找目标之后的第一名存活玩家，由原生命令建立逮捕/跟随关系。`Force VIP Reached` 对玩家阵营目标按 F7 按钮方式执行；玩家子弹命中非玩家时，用子弹所有者作为执行者、命中目标作为伙伴；找不到合法玩家执行者时跳过。
+- 规则只在插件初始化时读取；新增或修改 XML 后必须完全重启游戏。初始化日志会报告规则/阶段/效果数量与错误，前几次命中会输出 `bullet rule hit: ammo=... target=... phases=...`。
 
 ## 音效
 
@@ -109,6 +151,7 @@ editor/Program.cs    WinForms 配置编辑器源码
 tools/               配置生成器与弹药分类器
 defaults/            随附默认 penetration.ini
 sounds/              随附音效
+equipment/           随附 <BulletEffectRules> 规则示例及其它模组的规则 XML
 native/              预构建发布 DLL
 mod.xml              Door Kickers 2 模组清单
 build.ps1            构建 native/FHB_Ballistics.dll
@@ -127,7 +170,7 @@ powershell -ExecutionPolicy Bypass -File .\build_editor.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-`build.ps1` 把 DLL 输出到 `<DoorKickers2>\_fhb_build\FHB_Ballistics.dll`；`install.ps1` 会把 DLL、默认配置、文档、清单、图片和编辑器复制到 `<DoorKickers2>\mods_upload\FBI HRT Ballistics`。
+`build.ps1` 把 DLL 输出到 `<DoorKickers2>\_fhb_build\FHB_Ballistics.dll`；`install.ps1` 会把 DLL、默认配置、文档、清单、图片、编辑器和 `equipment` XML 复制到 `<DoorKickers2>\mods_upload\FBI HRT Ballistics`。
 
 如果 Modloader 头文件位于别处，可手动配置：
 

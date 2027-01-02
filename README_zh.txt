@@ -20,6 +20,21 @@ FBI HRT Ballistics（FBI HRT 弹道学）—— 子弹穿透 / 伤害衰减 / �
 2. 启动游戏，在 Mods 菜单里启用 FBI HRT Ballistics。
 3. 启用后需要“完全重启”游戏，原生代码才会加载。
 
+子弹命中触发 F7 状态（XML）
+--------------------------
+
+FHB 还会从任意 equipment XML 读取新的 <BulletEffectRules> 文档（文件名不限；不修改任何现有弹药模板）。文档可把
+F7 AI 面板的状态操作绑定到某种弹药，在命中后按时间轴分阶段执行，并可覆盖该弹药的基础 damage、criticalChance
+和 armorPenetration。游戏自身的装备加载器会忽略这个自定义根节点。
+
+仓库自带的 equipment\bullet_effects_hrt.xml 示例会把 HRT_NeedlePrick_Taser 的伤害、暴击和穿甲覆盖为零，在命中时执行
+ForceSurrender，下一阶段执行 15 秒 Stun。它的 priority=-1 允许其它模组用默认优先级 0 的规则覆盖同一种弹药。
+
+支持的效果：Pin、Suppress、Clear Suppression、Stun、Burn、Knockback Right、Knockback Down、Force Surrender、
+Force Unsurrender、Force VIP Reached、Force Arrest。time="-1" 表示与上一效果同阶段（同时），time="0" 表示
+下一阶段并在下一游戏帧执行，正数表示在上一阶段之后延迟多少秒。Stun/Burn 的 duration 单位为秒（默认 1 和 3）。
+同一种弹药由高优先级规则生效。修改 XML 后必须完全重启游戏。完整语法和说明见 README.md / README.zh-CN.md。
+
 功能
 ----
 - 十类弹道材料外加 block/pass：wall（墙）、wood（木）、metal（薄金属）、fence（围栏/厚墙）、

@@ -12,6 +12,7 @@ A native [dk2ml](https://github.com/gabrweu/doorkickers-modloader) plugin for **
 - **Armor:** torso/helmet protection arcs, ammunition AP curves, armor-damage reduction, blunt damage, limb fallback, and shield-carrier cover. Residual damage and AP from penetrated shield/armor layers carry to later armor layers, the limb fallback on the same wearer, and later targets on the same shot; the limb fallback also scales the damage carried into that layer instead of re-using the original bullet damage. A blocked layer stops propagation. AP retention defaults to 90% for shields and 95% for torso armor/helmets (configurable in the editor, the in-game Armor penetration panel and penetration.ini). The Custom preset exposes same-tier and +5 penetration chances, parity damage reduction, and the full-damage AP advantage in the in-game panel.
 - **Friendly fire:** teammates, civilians/hostages, and HVTs are controlled by separate settings. Other mods' `GOODGUY` units are supported without requiring the same group ID.
 - **AI reactions:** enemies can duck, return fire after a penetrated shot, and fire through closed doors when they hear a trooper.
+- **Bullet-triggered F7 effects:** new `<BulletEffectRules>` XML files bind the F7 AI panel's status actions to an ammo template and run them in timed phases on hit, and can override that ammo's base damage, critical chance and armor penetration without editing an ammo template.
 - **Impact audio:** material hits, human hits, armor blocks, ricochet and near-miss whiz sounds. See [Sound](#sound).
 - **Tools:** in-game option panel, standalone configuration editor, config generator, and automatic ammunition scanner.
 
@@ -31,6 +32,47 @@ The repository includes the ready-to-use public build: `native/FHB_Ballistics.dl
 4. Do not also put `FHB_Ballistics.dll` in `mods_native`; it would shadow the packaged copy.
 
 To install from this repository while also building it, use the path layout under [Building from source](#building-from-source), then run `install.ps1`. It prepares `<DoorKickers2>\mods_upload\FBI HRT Ballistics` for local testing or Workshop upload.
+
+## Bullet-triggered F7 effects (XML)
+
+FHB can run the F7 AI panel's status actions when a bullet hits a human and can override that ammo's base damage, critical chance and armor penetration for the hit. This is a new rule document, not an edit to an `<Ammo>` template, and the file name is free. Put any `*.xml` under a mod's `equipment` folder; FHB loads documents whose root element is `<BulletEffectRules>` from the game's `data/equipment` and from `mods`, `mods_upload` and Workshop mods. The game's own equipment loader ignores that custom root.
+
+The bundled [equipment/bullet_effects_hrt.xml](equipment/bullet_effects_hrt.xml) example contains:
+
+```xml
+<BulletEffectRules>
+  <Ammo name="HRT_NeedlePrick_Taser"
+        priority="-1"
+        damage="0"
+        criticalChance="0"
+        armorPenetration="0">
+    <Effect type="ForceSurrender" time="0"/>
+    <Effect type="Stun" time="0" duration="15"/>
+  </Ammo>
+</BulletEffectRules>
+```
+
+The rule replaces the taser's base damage, critical chance and armor penetration with zero, applies `Force Surrender` on the hit, then runs `Stun` for 15 seconds as the next phase. `priority="-1"` lets another mod override this ammo with a normal rule (priority 0) in its own equipment XML.
+
+`Ammo` attributes:
+
+- `name` — required ammo template name, for example `HRT_NeedlePrick_Taser`.
+- `enabled` — `1` (default) or `0`.
+- `priority` — default `0`; the higher priority wins when several files define the same ammo, and at equal priority the later scanned file wins.
+- `damage`, `criticalChance`, `armorPenetration` — absolute overrides of the ammo's base values. Omit an attribute to leave that template value unchanged. `criticalChance` is percent (0–100); damage and AP use the same scale as `<Damage>` and `<ArmorPenetration>`. The override is applied after FHB's global bullet-damage multiplier and before surface attenuation and armor resolution, so zero stays zero through the rest of the hit.
+
+`Effect` attributes:
+
+- `type` — one of `Pin`, `Suppress`, `Clear Suppression`, `Stun`, `Burn`, `Knockback Right`, `Knockback Down`, `Force Surrender`, `Force Unsurrender`, `Force VIP Reached`, `Force Arrest`. Matching ignores case, spaces, `-` and `_`. These call the same native game functions or edit the same suppression field as the F7 buttons; `Knockback Right` uses `(1.75, 0, 0)`, `Knockback Down` uses `(0, 0, 1.75)`, both with force `1000`.
+- `time` — default `0`. For the first effect, 0 or −1 targets the hit time (the hit hook queues it and it executes on the next game frame); a positive number is seconds after the hit. For later effects: `-1` joins the previous phase (effects in that phase run in document order), `0` starts the next phase and runs on the following game frame, and a positive number starts that many seconds after the previous phase's scheduled time.
+- `duration` — for `Stun` and `Burn`, in seconds. Defaults are 1 second and 3 seconds, matching the F7 buttons.
+- `enabled` — `1` (default) or `0`.
+
+Notes:
+
+- A phase runs only if its target human is still alive and in the server human list. Dead, removed or reused entity pointers are skipped.
+- Effects require FHB to be enabled, `hook_damage=1`, and the game to be running (not paused or replaying). `Force Arrest` uses the F7 target selection: the first living player after the target in the server list, and the native command establishes the arrest/follow relationship. `Force VIP Reached` acts on a player-side target exactly like the F7 button (or, when a player's bullet hits a non-player, uses the bullet owner as actor and the hit human as partner); it skips if no valid player-side actor exists.
+- Changes are read at plugin initialization; fully restart the game after adding or editing rule XML. The init log reports rule/phase/effect counts and errors, and the first hits log `bullet rule hit: ammo=... target=... phases=...`.
 
 ## Sound
 
@@ -109,6 +151,7 @@ editor/Program.cs    WinForms configuration editor source
 tools/               Config generator and ammunition classifier
 defaults/            Shipped default penetration.ini
 sounds/              Bundled impact audio
+equipment/           Bundled <BulletEffectRules> XML examples and other mods' rule files
 native/              Prebuilt release DLL
 mod.xml              Door Kickers 2 mod manifest
 build.ps1            Build native/FHB_Ballistics.dll
@@ -127,7 +170,7 @@ powershell -ExecutionPolicy Bypass -File .\build_editor.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-`build.ps1` puts the DLL in `<DoorKickers2>\_fhb_build\FHB_Ballistics.dll`; `install.ps1` copies the DLL, defaults, docs, manifest, image, and editor into `<DoorKickers2>\mods_upload\FBI HRT Ballistics`.
+`build.ps1` puts the DLL in `<DoorKickers2>\_fhb_build\FHB_Ballistics.dll`; `install.ps1` copies the DLL, defaults, docs, manifest, image, editor, and `equipment` XML into `<DoorKickers2>\mods_upload\FBI HRT Ballistics`.
 
 If the Modloader headers are elsewhere, configure manually:
 

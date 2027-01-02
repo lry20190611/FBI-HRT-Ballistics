@@ -1362,10 +1362,13 @@ void OnFrame(const DK2ML_Event* event, void*)
         return;
     }
     if (replaying) {
+        pen::ClearPendingBulletEffects();
         static std::atomic<long> replayLog{0};
         if (replayLog.fetch_add(1) == 0 && g_api) {
             g_api->Log("replaying: FHB frame FX path active (state=%lld)", static_cast<long long>(event->newState));
         }
+    } else {
+        pen::RunPendingBulletEffects();
     }
     pen::SpawnPendingFx();
     pen::FlushDelayedHitSounds();
@@ -1609,18 +1612,38 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
             api->Log("ammo probe %s -> %s", probes[i], g_settings.calibers[caliber].name.c_str());
         }
     }
+    bulletfx::LoadSummary bulletRuleSummary;
     if (const wchar_t* gameDir = api->GetGameDir()) {
         LARGE_INTEGER scanStart{}, scanEnd{}, scanFrequency{};
         QueryPerformanceFrequency(&scanFrequency);
         QueryPerformanceCounter(&scanStart);
         pen::LoadEquipmentSoundRadii(gameDir);
         pen::LoadArmorReferenceMaxima(gameDir);
+        bulletRuleSummary = bulletfx::LoadRules(gameDir);
         QueryPerformanceCounter(&scanEnd);
         const double scanMs = scanFrequency.QuadPart > 0
             ? static_cast<double>(scanEnd.QuadPart - scanStart.QuadPart) * 1000.0 /
                   static_cast<double>(scanFrequency.QuadPart)
             : 0.0;
         api->Log("equipment XML scan: %.1f ms", scanMs);
+    }
+    api->Log("bullet effects: %d ammo rule(s), %d phase(s), %d effect(s) from %d XML document(s); scanned %d XML file(s), %d duplicate definition(s), %d error(s)",
+             bulletRuleSummary.rules, bulletRuleSummary.phases, bulletRuleSummary.effects, bulletRuleSummary.documents,
+             bulletRuleSummary.filesScanned, bulletRuleSummary.duplicates, bulletRuleSummary.errors);
+    api->Log("bullet effect commands: stun=%d burn=%d knockback=%d surrender=%d vip=%d arrest=%d suppression=%d threshold=%d damageHook=%d",
+             g::CmdStun.Resolved() ? 1 : 0, g::CmdBurn.Resolved() ? 1 : 0, g::CmdKnockback.Resolved() ? 1 : 0,
+             g::CmdQueueSurrender.Resolved() ? 1 : 0, g::CmdSelfEnableVIPControl.Resolved() ? 1 : 0,
+             g::CmdQueueArrest.Resolved() ? 1 : 0, g::Human_suppressionAmount.Resolved() ? 1 : 0,
+             g::SuppressedThresholdStart.Resolved() ? 1 : 0, g_settings.hookDamage ? 1 : 0);
+    if (!g_settings.hookDamage) {
+        api->Log("bullet effects disabled: penetration.ini hook_damage=0 (the hit hook is required)");
+    }
+    for (size_t i = 0; i < bulletRuleSummary.messages.size() && i < 12; ++i) {
+        api->Log("bullet effects: %s", bulletRuleSummary.messages[i].c_str());
+    }
+    if (bulletRuleSummary.messages.size() > 12) {
+        api->Log("bullet effects: %d more message(s) suppressed",
+                 static_cast<int>(bulletRuleSummary.messages.size() - 12));
     }
     if (g_settings.armorEnabled) {
         if (g_settings.debug || g_settings.armorDebugLog) {

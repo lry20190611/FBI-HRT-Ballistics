@@ -27,12 +27,33 @@
 
 #include "config.h"
 #include "game.h"
+#include "bullet_effects.h"
 
 namespace pen {
 
 enum { MAX_SHOTS = 16, MAX_HITS = 128, MAX_RECORD = 48, MAX_FRIENDLY = 8 };
 
 inline thread_local int g_probing = 0;
+
+inline const bulletfx::Rule* BulletRuleForAmmo(void* ammo)
+{
+    if (!ammo) {
+        return nullptr;
+    }
+    const char* name = g::AmmoName(ammo);
+    return name ? bulletfx::FindRule(name) : nullptr;
+}
+
+// A rule's armorPenetration replaces the ammo template's AP before FHB applies surface/armor attenuation. Keep every
+// FHB AP consumer on this helper so the override also affects the armor module, not only the native Damage field.
+inline float AmmoApForRule(void* ammo, float distance)
+{
+    const bulletfx::Rule* rule = BulletRuleForAmmo(ammo);
+    if (rule && rule->hasArmorPenetration) {
+        return rule->armorPenetration;
+    }
+    return g::AmmoApAt(ammo, distance);
+}
 
 struct EquipmentSound {
     float normal = -1.0f;
@@ -287,6 +308,14 @@ struct Shot {
     };
     ArmorPass armorPasses[MAX_RECORD];
     int armorPassCount = 0;
+    // Humans already given a BulletEffectRules timeline by this shot. A shotgun or a pass-through body must not queue
+    // the same hit-triggered stages more than once for the same target.
+    struct RuleTarget {
+        void* target;
+        uint32_t id;
+    };
+    RuleTarget ruleTargets[16];
+    int ruleTargetCount = 0;
 };
 
 struct Trace {
@@ -4961,7 +4990,7 @@ inline void ApplyRicochetHumanDamage(Shot* shot, const g::Vec3& origin, const g:
     }
     const float damageFraction = std::max(0.0f, std::min(2.0f, g_config->ricochetDamageFraction));
     const float penetrationFraction = std::max(0.0f, std::min(2.0f, g_config->ricochetPenetrationFraction));
-    const float basePen = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
+    const float basePen = AmmoApForRule(shot->ammo, hit.distance) * shot->penetrationAttenuation;
     const float bounceAp = basePen * penetrationFraction;
     float amount = static_cast<float>(g_config->ricochetDamageBase);
     const float bulletDamage = g::AmmoDamageAt(shot->ammo, hit.distance);
@@ -5535,11 +5564,11 @@ inline void Apply(Trace& trace, int* count)
                 const long n = g_seenBody.fetch_add(1);
                 if (n < 12) {
                     g_api->Log("human hit: %s armour=%d ap=%.1f", name ? name : "?", armorLevel,
-                               g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation);
+                               AmmoApForRule(shot->ammo, hit.distance) * shot->penetrationAttenuation);
                 }
             }
             if (armorLevel >= 0) {
-                const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
+                const float ap = AmmoApForRule(shot->ammo, hit.distance) * shot->penetrationAttenuation;
                 if (ap <= static_cast<float>(armorLevel)) {
                     bodyHits[bodyCount++] = i; // keep surface retention on the armour-blocked body
                     RecordHumanStop(trace.params.origin, trace.params.unitDir, hit.distance, hit.entity);
@@ -5552,7 +5581,7 @@ inline void Apply(Trace& trace, int* count)
                 break; // "vanilla": leave the game's own behaviour alone
             }
             if (!deadBody && !enemyVip && settings.calibers[caliber].armorAp > 0.0f) {
-                const float ap = g::AmmoApAt(shot->ammo, hit.distance) * shot->penetrationAttenuation;
+                const float ap = AmmoApForRule(shot->ammo, hit.distance) * shot->penetrationAttenuation;
                 if (ap < settings.calibers[caliber].armorAp) {
                     if (g_seenBody.fetch_add(1) < 10) {
                         g_api->Log("body %d: %s at %.2f m stopped by armour (ap %.2f < %.2f)", bodyCount,
@@ -5835,7 +5864,7 @@ inline void ApplyFriendlyFire(Shot* shot)
         dk2ml::At<int32_t>(damage, g::Damage_type.Offset()) = static_cast<int32_t>(g::DamageBullet.Get());
         if (g::Damage_ap.Resolved()) {
             dk2ml::At<int32_t>(damage, g::Damage_ap.Offset()) =
-                static_cast<int32_t>(g::AmmoApAt(shot->ammo, friendly.distance) * shot->penetrationAttenuation *
+                static_cast<int32_t>(AmmoApForRule(shot->ammo, friendly.distance) * shot->penetrationAttenuation *
                                      shot->humanApKept * passedFriendAp);
         }
         if (g::Damage_pOwner.Resolved()) {
@@ -6335,6 +6364,372 @@ inline void OnGameFrame()
 inline unsigned long long GameNow()
 {
     return g_runningMs;
+}
+
+// --- hit-triggered F7 status timelines and per-hit ammo stat overrides --------------------------------------------
+// FHB receives no reference to a player's debug panel; these are the same native calls the panel makes. Timeline
+// phases are queued by DamagePre and run from the frame event, after the hit has finished changing health. A phase
+// carries the target pointer and entity id; the live Human_Server list is checked again before every phase so a dead,
+// removed or reused entity is never written through a stale pointer.
+
+struct PendingBulletPhase {
+    unsigned long long dueMs = 0;
+    unsigned long long sequence = 0;
+    void* target = nullptr;
+    uint32_t targetId = 0;
+    void* owner = nullptr;
+    uint32_t ownerId = 0;
+    std::string ammo;
+    std::vector<bulletfx::EffectStep> steps;
+};
+
+inline std::vector<PendingBulletPhase> g_pendingBulletPhases;
+inline unsigned long long g_pendingBulletSequence = 0;
+
+inline void ClearPendingBulletEffects()
+{
+    g_pendingBulletPhases.clear();
+}
+
+inline void* FindLiveHuman(void* target, uint32_t id)
+{
+    if (!target || !g::Human_typeList.Resolved() || !g::Entity_health.Resolved() || !g::Entity_id.Resolved()) {
+        return nullptr;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return nullptr;
+    }
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* node = reinterpret_cast<g::GameNode*>(head->next);
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        void* human = node->owner;
+        node = reinterpret_cast<g::GameNode*>(node->next);
+        if (human != target) {
+            continue;
+        }
+        return g::Entity_id(human) == id && g::Entity_health(human) > 0.0f ? human : nullptr;
+    }
+    return nullptr;
+}
+
+inline void LogBulletEffectUnavailable(const char* command)
+{
+    static std::atomic<long> logs{0};
+    if (g_api && logs.fetch_add(1) < 8) {
+        g_api->Log("bullet effect skipped: %s is unavailable in this game build", command);
+    }
+}
+
+// The F7 Force VIP button is shown for a selected GOODGUY and picks the first other human in the server list (the
+// second node when the selected player is the first). Keep that choice, but also allow a player's bullet that hits a
+// non-player to use its owner as the actor, which is the useful hit-triggered meaning for VIP targets.
+inline void* VipPartnerFor(void* actor)
+{
+    if (!actor || !g::Human_typeList.Resolved()) {
+        return nullptr;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return nullptr;
+    }
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* first = reinterpret_cast<g::GameNode*>(head->next);
+    if (!first || first == head || !first->owner) {
+        return nullptr;
+    }
+    if (first->owner != actor) {
+        return first->owner;
+    }
+    g::GameNode* next = reinterpret_cast<g::GameNode*>(first->next);
+    return next && next != head ? next->owner : nullptr;
+}
+
+inline void* FindLivingPlayerForArrest(void* target)
+{
+    if (!target || !g::Human_typeList.Resolved() || !g::Human_humanType.Resolved() ||
+        !g::Entity_health.Resolved()) {
+        return nullptr;
+    }
+    void* list = g::Human_typeList.Address();
+    if (!list) {
+        return nullptr;
+    }
+    g::GameNode* head = reinterpret_cast<g::GameNode*>(list);
+    g::GameNode* first = reinterpret_cast<g::GameNode*>(head->next);
+    if (!first || first == head) {
+        return nullptr;
+    }
+    g::GameNode* targetNode = nullptr;
+    g::GameNode* node = first;
+    int visited = 0;
+    while (node && node != head && visited++ < 4096) {
+        if (node->owner == target) {
+            targetNode = node;
+            break;
+        }
+        node = reinterpret_cast<g::GameNode*>(node->next);
+    }
+    // F7 starts at the node after the selected human and wraps around the circular list.
+    node = targetNode ? reinterpret_cast<g::GameNode*>(targetNode->next) : first;
+    if (!node || node == head) {
+        node = first;
+    }
+    visited = 0;
+    while (node && node != head && node != targetNode && visited++ < 4096) {
+        void* candidate = node->owner;
+        if (candidate && candidate != target && g::Human_humanType(candidate) == 0 &&
+            g::Entity_health(candidate) > 0.0f) {
+            return candidate;
+        }
+        node = reinterpret_cast<g::GameNode*>(node->next);
+        if (!node || node == head) {
+            node = first;
+        }
+    }
+    return nullptr;
+}
+
+inline bool ExecuteBulletEffect(void* target, void* owner, uint32_t ownerId, const bulletfx::EffectStep& step,
+                                const char* ammo)
+{
+    const bulletfx::EffectKind kind = step.kind;
+    if (kind == bulletfx::EffectKind::Pin || kind == bulletfx::EffectKind::Suppress ||
+        kind == bulletfx::EffectKind::ClearSuppression) {
+        if (!g::Human_suppressionAmount.Resolved()) {
+            LogBulletEffectUnavailable("m_suppressionAmount");
+            return false;
+        }
+        if (kind == bulletfx::EffectKind::Pin) {
+            g::Human_suppressionAmount(target) += 1000.0f;
+        } else if (kind == bulletfx::EffectKind::ClearSuppression) {
+            g::Human_suppressionAmount(target) -= 1000.0f;
+        } else {
+            if (!g::SuppressedThresholdStart.Resolved()) {
+                LogBulletEffectUnavailable("g_suppressedThresholdStart");
+                return false;
+            }
+            g::Human_suppressionAmount(target) = *g::SuppressedThresholdStart + 1.0f;
+        }
+    } else if (kind == bulletfx::EffectKind::Stun || kind == bulletfx::EffectKind::Burn) {
+        if (kind == bulletfx::EffectKind::Stun) {
+            if (!g::CmdStun.Resolved()) {
+                LogBulletEffectUnavailable("Human_Server::CmdStun");
+                return false;
+            }
+            g::CmdStun(target, step.durationMs);
+        } else {
+            if (!g::CmdBurn.Resolved()) {
+                LogBulletEffectUnavailable("Human_Server::CmdBurn");
+                return false;
+            }
+            g::CmdBurn(target, step.durationMs);
+        }
+    } else if (kind == bulletfx::EffectKind::KnockbackRight || kind == bulletfx::EffectKind::KnockbackDown) {
+        if (!g::CmdKnockback.Resolved()) {
+            LogBulletEffectUnavailable("Human_Server::CmdKnockback");
+            return false;
+        }
+        const g::Vec3 direction = kind == bulletfx::EffectKind::KnockbackRight ? g::Vec3{1.75f, 0.0f, 0.0f}
+                                                                               : g::Vec3{0.0f, 0.0f, 1.75f};
+        g::CmdKnockback(target, direction, 1000);
+    } else if (kind == bulletfx::EffectKind::ForceSurrender ||
+               kind == bulletfx::EffectKind::ForceUnsurrender) {
+        if (!g::CmdQueueSurrender.Resolved()) {
+            LogBulletEffectUnavailable("Human_Server::CmdQueueSurrender");
+            return false;
+        }
+        g::CmdQueueSurrender(target, kind == bulletfx::EffectKind::ForceSurrender);
+    } else if (kind == bulletfx::EffectKind::ForceVipReached) {
+        if (!g::CmdSelfEnableVIPControl.Resolved() || !g::Human_humanType.Resolved()) {
+            LogBulletEffectUnavailable("Human_Server::CmdSelfEnableVIPControl");
+            return false;
+        }
+        void* actor = nullptr;
+        void* partner = nullptr;
+        if (g::Human_humanType(target) == 0) {
+            actor = target;
+            partner = VipPartnerFor(actor);
+        } else if (owner && owner != target) {
+            void* liveOwner = FindLiveHuman(owner, ownerId);
+            if (liveOwner && g::Human_humanType(liveOwner) == 0) {
+                actor = liveOwner;
+                partner = target;
+            }
+        }
+        if (!actor || !partner || actor == partner) {
+            static std::atomic<long> logs{0};
+            if (g_api && logs.fetch_add(1) < 4) {
+                g_api->Log("bullet effect Force VIP Reached skipped: no player-side actor/partner (ammo=%s)",
+                           ammo ? ammo : "?");
+            }
+            return false;
+        }
+        g::CmdSelfEnableVIPControl(actor, partner);
+    } else if (kind == bulletfx::EffectKind::ForceArrest) {
+        if (!g::CmdQueueArrest.Resolved()) {
+            LogBulletEffectUnavailable("Human_Server::CmdQueueArrest");
+            return false;
+        }
+        void* player = FindLivingPlayerForArrest(target);
+        if (!player) {
+            static std::atomic<long> logs{0};
+            if (g_api && logs.fetch_add(1) < 4) {
+                g_api->Log("bullet effect Force Arrest skipped: no living player target (ammo=%s)",
+                           ammo ? ammo : "?");
+            }
+            return false;
+        }
+        g::CmdQueueArrest(target, player, false);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+inline void QueueBulletRuleHit(const bulletfx::Rule* rule, Shot* shot, void* target)
+{
+    if (!rule || !shot || !target || rule->phases.empty() || !Enabled()) {
+        return;
+    }
+    if (!g::Human_typeList.Resolved() || !g::Entity_health.Resolved() || !g::Entity_id.Resolved()) {
+        static std::atomic<long> logs{0};
+        if (g_api && logs.fetch_add(1) < 4) {
+            g_api->Log("bullet rule %s hit skipped: human list/health/id symbols are unavailable",
+                       rule->ammo.c_str());
+        }
+        return;
+    }
+    bool alreadyQueued = false;
+    for (int i = 0; i < shot->ruleTargetCount; ++i) {
+        if (shot->ruleTargets[i].target == target) {
+            alreadyQueued = true;
+            break;
+        }
+    }
+    if (!alreadyQueued) {
+        if (shot->ruleTargetCount < 16) {
+            shot->ruleTargets[shot->ruleTargetCount++] = Shot::RuleTarget{target, g::Entity_id(target)};
+        } else {
+            static std::atomic<long> logs{0};
+            if (g_api && logs.fetch_add(1) < 4) {
+                g_api->Log("bullet rule %s hit skipped: too many different target humans in one shot",
+                           rule->ammo.c_str());
+            }
+            return;
+        }
+        const uint32_t id = g::Entity_id(target);
+        const uint32_t ownerId = shot->ownerId;
+        const unsigned long long now = GameNow();
+        for (const bulletfx::EffectPhase& phase : rule->phases) {
+            if (g_pendingBulletPhases.size() >= 8192) {
+                static std::atomic<long> logs{0};
+                if (g_api && logs.fetch_add(1) < 4) {
+                    g_api->Log("bullet effect queue full; later stages for %s were dropped", rule->ammo.c_str());
+                }
+                break;
+            }
+            PendingBulletPhase pending;
+            pending.dueMs = now + phase.delayMs;
+            pending.sequence = g_pendingBulletSequence++;
+            pending.target = target;
+            pending.targetId = id;
+            pending.owner = shot->owner;
+            pending.ownerId = ownerId;
+            pending.ammo = rule->ammo;
+            pending.steps = phase.steps;
+            g_pendingBulletPhases.push_back(std::move(pending));
+        }
+        static std::atomic<long> logs{0};
+        if (g_config && g_config->debug) {
+            const char* name = g::TemplateName(target);
+            Debug("bullet rule hit: ammo=%s target=%s phases=%d", rule->ammo.c_str(), name ? name : "?",
+                  static_cast<int>(rule->phases.size()));
+        } else if (g_api && logs.fetch_add(1) < 12) {
+            const char* name = g::TemplateName(target);
+            g_api->Log("bullet rule hit: ammo=%s target=%s phases=%d", rule->ammo.c_str(), name ? name : "?",
+                       static_cast<int>(rule->phases.size()));
+        }
+    }
+}
+
+inline void RunPendingBulletEffects()
+{
+    if (!g_config || !g_config->enabled) {
+        g_pendingBulletPhases.clear();
+        return;
+    }
+    if (g_pendingBulletPhases.empty() || IsGamePaused()) {
+        return;
+    }
+    if (!g::Human_typeList.Resolved() || !g::Entity_health.Resolved() || !g::Entity_id.Resolved()) {
+        static std::atomic<long> logs{0};
+        if (g_api && logs.fetch_add(1) < 4) {
+            g_api->Log("bullet effects paused: human list/health/id symbols are unavailable");
+        }
+        g_pendingBulletPhases.clear();
+        return;
+    }
+
+    std::sort(g_pendingBulletPhases.begin(), g_pendingBulletPhases.end(),
+              [](const PendingBulletPhase& a, const PendingBulletPhase& b) {
+                  return a.dueMs != b.dueMs ? a.dueMs < b.dueMs : a.sequence < b.sequence;
+              });
+    const unsigned long long now = GameNow();
+    std::vector<PendingBulletPhase> remaining;
+    remaining.reserve(g_pendingBulletPhases.size());
+    std::vector<void*> touched;
+    bool ranAny = false;
+    for (PendingBulletPhase& pending : g_pendingBulletPhases) {
+        if (pending.dueMs > now) {
+            remaining.push_back(std::move(pending));
+            continue;
+        }
+        void* target = FindLiveHuman(pending.target, pending.targetId);
+        if (!target) {
+            static std::atomic<long> logs{0};
+            if (g_api && logs.fetch_add(1) < 8) {
+                g_api->Log("bullet effect dropped: target for %s is no longer alive (id=%u)", pending.ammo.c_str(),
+                           pending.targetId);
+            }
+            continue;
+        }
+        if (std::find(touched.begin(), touched.end(), target) != touched.end()) {
+            // A 0-second stage follows the previous stage on the next game frame. This is what makes
+            // ForceSurrender -> Stun two ordered actions instead of two command writes in the same tick.
+            remaining.push_back(std::move(pending));
+            continue;
+        }
+        bool needsOwner = false;
+        for (const bulletfx::EffectStep& step : pending.steps) {
+            if (step.kind == bulletfx::EffectKind::ForceVipReached) {
+                needsOwner = true;
+                break;
+            }
+        }
+        void* owner = needsOwner ? FindLiveHuman(pending.owner, pending.ownerId) : nullptr;
+        int applied = 0;
+        for (const bulletfx::EffectStep& step : pending.steps) {
+            if (ExecuteBulletEffect(target, owner, pending.ownerId, step, pending.ammo.c_str())) {
+                ++applied;
+            }
+        }
+        touched.push_back(target);
+        ranAny = ranAny || applied > 0;
+        if (g_config && g_config->debug && applied > 0) {
+            const char* name = g::TemplateName(target);
+            Debug("bullet effect phase: ammo=%s target=%s applied=%d steps=%d", pending.ammo.c_str(),
+                  name ? name : "?", applied, static_cast<int>(pending.steps.size()));
+        }
+    }
+    g_pendingBulletPhases.swap(remaining);
+    if (ranAny) {
+        static std::atomic<long> logs{0};
+        if (g_api && !g_config->debug && logs.fetch_add(1) < 8) {
+            g_api->Log("bullet effect timeline active");
+        }
+    }
 }
 
 inline bool IsCrouchedOrSurrendered(void* entity)
@@ -7235,7 +7630,7 @@ inline void WriteEffectiveAp(void* target, void* damage)
         g::Damage_type(damage) != static_cast<int32_t>(g::DamageBullet.Get())) {
         return;
     }
-    const float ap = g::AmmoApAt(g_pendingArmor.ammo, g_pendingArmor.distance) *
+    const float ap = AmmoApForRule(g_pendingArmor.ammo, g_pendingArmor.distance) *
                      g_pendingArmor.penetrationAttenuation;
     const int32_t value = static_cast<int32_t>(ap + 0.5f);
     g::Damage_ap(damage) = value;
@@ -7398,13 +7793,18 @@ inline void ApplyArmorToDamage(void* target, void* damage)
     }
     float pen = 0.0f;
     bool havePen = false;
-    if (g_config->armorUseAmmoAp && g_pendingArmor.ammo && g::Ammo_ap.Resolved()) {
+    const bulletfx::Rule* apRule = g_pendingArmor.ammo ? BulletRuleForAmmo(g_pendingArmor.ammo) : nullptr;
+    if (apRule && apRule->hasArmorPenetration) {
+        // An explicit XML override is authoritative over the armor AP source setting too.
+        pen = apRule->armorPenetration;
+        havePen = true;
+    } else if (g_config->armorUseAmmoAp && g_pendingArmor.ammo && g::Ammo_ap.Resolved()) {
         const float d0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 0);
         const float d1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 4);
         const float v0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 8);
         const float v1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 12);
         if (d0 != 0.0f || d1 != 0.0f || v0 != 0.0f || v1 != 0.0f) {
-            pen = g::AmmoApAt(g_pendingArmor.ammo, g_pendingArmor.distance);
+            pen = AmmoApForRule(g_pendingArmor.ammo, g_pendingArmor.distance);
             havePen = true;
         }
     }
@@ -7507,13 +7907,17 @@ inline ArmorPendingComputation ComputePendingArmor(void* target, bool helmet, vo
     }
     float pen = 0.0f;
     bool havePen = false;
-    if (g_config->armorUseAmmoAp && g_pendingArmor.ammo && g::Ammo_ap.Resolved()) {
+    const bulletfx::Rule* apRule = g_pendingArmor.ammo ? BulletRuleForAmmo(g_pendingArmor.ammo) : nullptr;
+    if (apRule && apRule->hasArmorPenetration) {
+        pen = apRule->armorPenetration;
+        havePen = true;
+    } else if (g_config->armorUseAmmoAp && g_pendingArmor.ammo && g::Ammo_ap.Resolved()) {
         const float d0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 0);
         const float d1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 4);
         const float v0 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 8);
         const float v1 = dk2ml::At<float>(g_pendingArmor.ammo, g::Ammo_ap.Offset() + 12);
         if (d0 != 0.0f || d1 != 0.0f || v0 != 0.0f || v1 != 0.0f) {
-            pen = g::AmmoApAt(g_pendingArmor.ammo, g_pendingArmor.distance);
+            pen = AmmoApForRule(g_pendingArmor.ammo, g_pendingArmor.distance);
             havePen = true;
         }
     }
@@ -8170,9 +8574,47 @@ inline int DamagePre(DK2ML_Regs* regs, void*)
         RecordArmorClientResult(target, false, 0.0f);
         return DK2ML_SKIP_ORIGINAL; // shield stopped the round: no damage call (and no hit effect) on the target behind
     }
+    // A human hit by an eligible bullet queues the rule's timed phases. This is deliberately before any stat override
+    // and before the normal FHB damage pipeline: the rule may zero damage, and the statuses must still fire. The phase
+    // queue runs on later frames, after the hit has completed.
+    const bulletfx::Rule* bulletRule = nullptr;
+    if (Enabled() && g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get())) {
+        Shot* hitShot = Current();
+        if (hitShot && hitShot->bullet && hitShot->ammo) {
+            const char* ammoName = g::AmmoName(hitShot->ammo);
+            bulletRule = ammoName ? bulletfx::FindRule(ammoName) : nullptr;
+            if (bulletRule) {
+                QueueBulletRuleHit(bulletRule, hitShot, target);
+            }
+        }
+    }
     if (g::Damage_type(damage) == static_cast<int32_t>(g::DamageBullet.Get()) &&
         g_config && g::Damage_damage.Resolved()) {
         g::Damage_damage(damage) *= g_config->bulletDamageMultiplier;
+    }
+    if (bulletRule) {
+        // These replace the ammo's base values for this hit, after FHB's global bullet multiplier and before the
+        // surface attenuation / armor resolution below. A zero therefore stays zero through the rest of the pipeline.
+        if (bulletRule->hasDamage) {
+            g::Damage_damage(damage) = bulletRule->damage;
+            if (!(bulletRule->damage > 0.0f)) {
+                if (g::Damage_critChance.Resolved()) {
+                    g::Damage_critChance(damage) = 0.0f;
+                }
+                if (g::Damage_flagCritHit.Resolved()) {
+                    g::Damage_flagCritHit(damage) = 0;
+                }
+            }
+        }
+        if (bulletRule->hasCriticalChance && g::Damage_critChance.Resolved()) {
+            g::Damage_critChance(damage) = bulletRule->criticalChance;
+            if (bulletRule->criticalChance <= 0.0f && g::Damage_flagCritHit.Resolved()) {
+                g::Damage_flagCritHit(damage) = 0;
+            }
+        }
+        if (bulletRule->hasArmorPenetration && g::Damage_ap.Resolved()) {
+            g::Damage_ap(damage) = static_cast<int32_t>(std::llround(bulletRule->armorPenetration));
+        }
     }
     float rawDamage = g::Damage_damage(damage);
     Shot* shot = Current();
@@ -8268,6 +8710,8 @@ inline void ResetAllState()
     g_soundWarningCount = 0;
     g_shotDepth = 0;
     g_traceDepth = 0;
+    g_pendingBulletPhases.clear();
+    g_pendingBulletSequence = 0;
     g_probing = 0;
     g_fxCount = 0;
     g_tracerCount = 0;

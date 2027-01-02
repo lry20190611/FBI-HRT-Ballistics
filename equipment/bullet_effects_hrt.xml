@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Example / default FHB bullet rule for the FBI HRT needle taser.
+
+  The file name is free: FHB reads every *.xml under equipment folders and only handles documents whose root is
+  <BulletEffectRules>. This is not an ammo template and changes no existing equipment XML.
+
+  priority="-1" means another mod can override this rule for the same ammo with the default priority 0, or with a
+  higher priority. Change enabled="0" (or delete this file) to turn the bundled example off.
+-->
+<BulletEffectRules>
+  <Ammo name="HRT_NeedlePrick_Taser"
+        priority="-1"
+        enabled="1"
+        damage="0"
+        criticalChance="0"
+        armorPenetration="0">
+    <Effect type="ForceSurrender" time="0"/>
+    <Effect type="Stun" time="0" duration="15"/>
+  </Ammo>
+</BulletEffectRules>
