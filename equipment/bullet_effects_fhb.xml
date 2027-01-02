@@ -1,74 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  FHB 子弹命中触发规则
-  ====================
+  FHB bullet-hit effect rules
+  ===========================
 
-  这是新增的规则文件，不是弹药模板，不会修改任何现有 Ammo XML。FHB 会读取各个模组 equipment 目录下任意文件名
-  的 *.xml，只处理根节点为 <BulletEffectRules> 的文档；下面的文件名 bullet_effects_fhb.xml 只是随附示例名。
+  This is a new rule document, not an ammo template, and it changes no existing Ammo XML. FHB scans every *.xml
+  under equipment folders and only handles documents whose root element is <BulletEffectRules>. The filename
+  bullet_effects_fhb.xml is just the bundled example name.
 
-  Ammo 属性
-  =========
-  name              必填。绑定到弹药模板名，例如 HRT_NeedlePrick_Taser。同一弹药被多发不同武器使用时都会生效。
-  priority           可选，默认 0。多个 XML 定义同一种弹药时，数值大的优先；同优先级时扫描顺序靠后的优先。
-                     随附示例使用 priority="-1"，因此其它模组用默认 0 的同名规则可以直接覆盖它。
-  enabled            可选，1 启用（默认），0 禁用整条规则。
-  damage             可选。覆盖弹药基础伤害，数值尺度与 Ammo/Params/Damage 相同。可写 0。
-  criticalChance     可选。覆盖暴击率，百分比，范围 0 到 100，与 CriticalChancePercent 相同。可写 0。
-  armorPenetration   可选。覆盖穿甲值，数值尺度与 ArmorPenetration 相同。可写 0。
-                     省略某个覆盖项就保留该弹药模板的原值。覆盖发生在 FHB 全局子弹伤害倍率之后、表面衰减和
-                     护甲结算之前；覆盖为 0 后，后续流程仍然保持为 0，不会造成伤害、暴击或穿甲。
+  Ammo attributes
+  ===============
+  name              Required. The ammo template name to bind, for example HRT_NeedlePrick_Taser. It applies whenever
+                    any weapon fires this ammo.
+  priority          Optional, default 0. When several XML files define the same ammo, the higher priority wins; at
+                    equal priority the later-scanned file wins. This example uses priority="-1", so another mod can
+                    override it with a normal priority 0 rule.
+  enabled           Optional, 1 to enable (default), 0 to disable the whole rule.
+  damage            Optional override of the ammo's base damage, using the same scale as Ammo/Params/Damage.
+                    Zero is allowed.
+  criticalChance    Optional override of the critical chance in percent, 0 to 100, using the same scale as
+                    CriticalChancePercent. Zero is allowed.
+  armorPenetration  Optional override of armor penetration, using the same scale as ArmorPenetration.
+                    Zero is allowed.
+                    Omitting an override keeps that value from the ammo template. Overrides are applied after FHB's
+                    global bullet-damage multiplier and before surface attenuation and armor resolution. Once damage,
+                    critical chance or armor penetration is overridden to zero, it stays zero for that hit.
 
-  Effect 属性与时间
-  =================
-  type               效果名，见下面的完整列表。匹配时忽略大小写、空格、下划线和连字符。
-  enabled            可选，1 启用（默认），0 跳过该效果。
-  time               单位毫秒，默认 0。
-                       -1：与上一阶段合并为同一阶段，按 XML 顺序一起执行（真正同时）。
-                        0：新建一个阶段，在下一游戏帧执行，表示紧接着上一阶段。
-                       正数：新建一个阶段，在上一阶段计划时刻之后延迟这么多毫秒。
-                     第一个效果：0 或 -1 按命中时刻排队（下一次游戏帧执行），正数为命中后延迟毫秒。
-  duration           仅 Stun、Burn 使用，单位毫秒。Stun 默认 1000，Burn 默认 3000。
-                     例如 15 秒请写 duration="15000"。
+  Effect attributes and timing
+  ============================
+  type              Effect name; see the complete list below. Matching ignores case, spaces, underscores and
+                    hyphens.
+  enabled           Optional, 1 to enable (default), 0 to skip this effect.
+  time              Milliseconds, default 0.
+                      -1 : join the previous phase, executing in XML order in the same phase (truly simultaneous).
+                       0 : start a new phase on the next game frame, immediately after the previous phase.
+                       N : start a new phase N milliseconds after the previous phase's scheduled time.
+                    First effect: 0 or -1 queues it at hit time (it executes on the next game frame); a positive
+                    value delays it by that many milliseconds after the hit.
+  duration          Used by Stun and Burn only, in milliseconds. Stun defaults to 1000 and Burn to 3000.
+                    For 15 seconds, write duration="15000".
 
-  重要顺序说明
-  ============
-  ForceSurrender 和 ForceUnsurrender 是通过游戏命令队列异步完成的。若它们后面还有独立阶段（time 为 0 或正数），
-  FHB 会等 m_isSurrendered 达到预期状态、且原生投降命令序列全部执行完后，才执行下一阶段。因此可以可靠地实现：
-      ForceSurrender -> 紧接着 Stun（15 秒）-> 如需自动逮捕再 ForceArrest
-  如果写 time="-1"，两个效果会被放进同一阶段，不等待投降命令完成，这是明确要求“同时执行”的行为。
+  Ordering after surrender effects
+  ================================
+  ForceSurrender and ForceUnsurrender complete asynchronously through the game's command queue. When either is
+  followed by a separate phase (time="0" or a positive time), FHB first waits until m_isSurrendered reaches the
+  requested state and the native surrender command sequence has drained, then runs the next phase. This gives the
+  same ordering as two separate F7 clicks:
+      ForceSurrender -> Stun (15 seconds) -> optional ForceArrest
+  Writing time="-1" puts both effects in the same phase without that wait and explicitly requests simultaneous
+  execution.
 
-  可用效果
-  ========
-  Pin                F7 同名功能：将 m_suppressionAmount 直接加 1000。
-  Suppress           F7 同名功能：将 m_suppressionAmount 设为 g_suppressedThresholdStart + 1。
-  ClearSuppression   F7 同名功能：将 m_suppressionAmount 减 1000。
-  Stun               调用 Human_Server::CmdStun(duration)，使目标眩晕指定毫秒数。
-  Burn               调用 Human_Server::CmdBurn(duration)，使目标燃烧指定毫秒数。
-  KnockbackRight     调用 Human_Server::CmdKnockback，方向 (1.75, 0, 0)，力度 1000，复现 F7。
-  KnockbackDown      调用 Human_Server::CmdKnockback，方向 (0, 0, 1.75)，力度 1000，复现 F7。
-  ForceSurrender     调用 Human_Server::CmdQueueSurrender(true)，走原生投降命令流程。
-  ForceUnsurrender   调用 Human_Server::CmdQueueSurrender(false)，取消投降状态。
-  ForceVipReached    复现 F7 的 VIP 到达流程：调用 Human_Server::CmdSelfEnableVIPControl。
-                     命中目标属于玩家阵营时，以目标为执行者，并按 F7 方式选另一名人类作为伙伴；命中非玩家且
-                     子弹所有者为存活玩家时，则以子弹所有者为执行者、命中目标为伙伴；找不到合法玩家时跳过。
-                     会触发 VIP 获救事件、标记可控制、双方互相发现等原生流程。
-  ForceArrest        调用 Human_Server::CmdQueueArrest(命中目标, 目标之后第一名为存活玩家, false)，目标选择
-                     与 F7 Force Arrest 相同。原生命令会设置投降/逮捕/可控制标志、FOG_FULL、停止 AI 活动并
-                     建立跟随关系。目标处于投降或眩晕状态时也可以使用。
-                     如需命中后自动完成逮捕，可把下面这行加入 Ammo 内：
-                     <Effect type="ForceArrest" time="0"/>
+  Available effect types
+  ======================
+  Pin               F7 Pin: add 1000 directly to m_suppressionAmount.
+  Suppress          F7 Suppress: set m_suppressionAmount to g_suppressedThresholdStart + 1.
+  ClearSuppression  F7 Clear Suppression: subtract 1000 from m_suppressionAmount.
+  Stun              Call Human_Server::CmdStun(duration) to stun the target for the given milliseconds.
+  Burn              Call Human_Server::CmdBurn(duration) to set the target on fire for the given milliseconds.
+  KnockbackRight    Call Human_Server::CmdKnockback with direction (1.75, 0, 0) and force 1000, matching F7.
+  KnockbackDown     Call Human_Server::CmdKnockback with direction (0, 0, 1.75) and force 1000, matching F7.
+  ForceSurrender    Call Human_Server::CmdQueueSurrender(true), using the native surrender command flow.
+  ForceUnsurrender  Call Human_Server::CmdQueueSurrender(false) to clear the surrender state.
+  ForceVipReached   Reproduce the F7 VIP-reached flow with Human_Server::CmdSelfEnableVIPControl.
+                    If the hit target is player-side, it becomes the actor and another human is selected as the
+                    partner the same way F7 does. If a player's bullet hits a non-player, the live bullet owner is
+                    the actor and the hit human is the partner. The effect is skipped if no valid player-side actor
+                    exists. This invokes the native VIP-rescued event, controllable flag and mutual spotting flow.
+  ForceArrest       Call Human_Server::CmdQueueArrest(hitTarget, firstLivingPlayerAfterTarget, false), selecting
+                    the player the same way as F7 Force Arrest. The native command sets the surrendered, arrested and
+                    controllable flags, sets FOG_FULL, stops AI activity and establishes the follow relationship.
+                    It can be used while the target is surrendered or stunned.
+                    To arrest automatically after the hit, add this line inside the Ammo element:
+                    <Effect type="ForceArrest" time="0"/>
 
-  其他规则
-  ========
-  * 阶段执行时目标必须仍然存活且在服务器人类列表中；死亡、移除或实体指针复用时会跳过。
-  * 需要 FHB 已启用、penetration.ini 的 hook_damage=1，并且游戏正在运行（暂停和回放不执行）。
-  * 规则只在插件初始化时读取；修改 XML 后必须完全重启游戏。
-  * 初始化日志会报告规则、阶段、效果数量与错误；需要更多诊断时打开 debug 日志。
+  Other rules
+  ===========
+  * A phase runs only while its target human is alive and present in the server human list. Dead, removed or
+    reused entity pointers are skipped.
+  * FHB must be enabled, penetration.ini must have hook_damage=1, and the game must be running (paused and replay
+    frames do not execute phases).
+  * Rules are read during plugin initialization. Fully restart the game after adding or editing rule XML.
+  * The init log reports rule, phase and effect counts and any errors; enable debug logging for more diagnostics.
 
-  当前生效示例
-  ============
-  把 HRT_NeedlePrick_Taser 的伤害、暴击率、穿甲全部覆盖为 0；命中后先执行 ForceSurrender，等投降命令完成，
-  下一阶段执行 15 秒 Stun。若需要自动逮捕，请自行添加 ForceArrest 效果。
+  Active example
+  ==============
+  This rule sets HRT_NeedlePrick_Taser damage, criticalChance and armorPenetration to zero. On hit it runs
+  ForceSurrender, waits for the surrender command sequence to finish, then runs Stun for 15 seconds. Add
+  ForceArrest yourself if automatic arrest is wanted.
 -->
 <BulletEffectRules>
   <Ammo name="HRT_NeedlePrick_Taser"
@@ -79,7 +96,7 @@
         armorPenetration="0">
     <Effect type="ForceSurrender" time="0"/>
     <Effect type="Stun" time="0" duration="15000"/>
-    <!-- 如需命中后自动逮捕，取消下一行注释：
+    <!-- To auto-arrest after the stun, uncomment the next line:
     <Effect type="ForceArrest" time="0"/>
     -->
   </Ammo>
