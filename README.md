@@ -45,14 +45,15 @@ The bundled [equipment/bullet_effects_fhb.xml](equipment/bullet_effects_fhb.xml)
         priority="-1"
         damage="0"
         criticalChance="0"
-        armorPenetration="0">
+        armorPenetration="0"
+        range="7.62">
     <Effect type="ForceSurrender" time="0"/>
     <Effect type="Stun" time="0" duration="15000"/>
   </Ammo>
 </BulletEffectRules>
 ```
 
-The rule replaces the taser's base damage, critical chance and armor penetration with zero, applies `Force Surrender` on the hit, then runs `Stun` for 15,000 ms (15 seconds) as the next phase. `priority="-1"` lets another mod override this ammo with a normal rule (priority 0) in its own equipment XML.
+The rule replaces the taser's base damage, critical chance and armor penetration with zero and limits its range to 7.62 m; it applies `Force Surrender` on the hit, then runs `Stun` for 15,000 ms (15 seconds) as the next phase. `priority="-1"` lets another mod override this ammo with a normal rule (priority 0) in its own equipment XML.
 
 `Ammo` attributes:
 
@@ -60,6 +61,7 @@ The rule replaces the taser's base damage, critical chance and armor penetration
 - `enabled` — `1` (default) or `0`.
 - `priority` — default `0`; the higher priority wins when several files define the same ammo, and at equal priority the later scanned file wins.
 - `damage`, `criticalChance`, `armorPenetration` — for each stat, `0` zeroes it; `1` or omitting the attribute keeps the ammo template's value, distance curve and normal FHB attenuation; any other non-negative value is an absolute override at the same scale as `<Damage>`, `CriticalChancePercent` (percent, 0–100), or `<ArmorPenetration>` respectively. Overrides are applied after FHB's global bullet-damage multiplier and before surface attenuation and armor resolution, so zero stays zero through the rest of the hit.
+- `range` — optional positive maximum bullet travel distance in meters from the shot origin. Hits beyond it are discarded, including FHB penetration extensions and FHB ricochet follow-up rays. This is a real distance, not a 0/1 sentinel (`range="1"` is one meter); omit it to keep the game's normal range.
 
 `Effect` attributes:
 
@@ -71,6 +73,7 @@ The rule replaces the taser's base damage, critical chance and armor penetration
 Notes:
 
 - A separate phase after `ForceSurrender` or `ForceUnsurrender` waits until `m_isSurrendered` reaches the requested state and the native surrender command sequence drains before running. This preserves the gap between two manual F7 clicks; `time="-1"` intentionally keeps effects in the same phase without waiting. To make the same hit arrest the target after the stun, add `<Effect type="ForceArrest" time="0"/>` as another separate phase.
+- FHB's `CmdQueueArrest` hook clears the arrestee's stun when any arrest order begins. Normal arrest orders, F7 Force Arrest and the XML `ForceArrest` effect can therefore interrupt an active stun instead of waiting for it to expire.
 - A phase runs only if its target human is still alive and in the server human list. Dead, removed or reused entity pointers are skipped.
 - Effects require FHB to be enabled, `hook_damage=1`, and the game to be running (not paused or replaying). `Force Arrest` uses the F7 target selection: the first living player after the target in the server list, and the native command establishes the arrest/follow relationship. `Force VIP Reached` acts on a player-side target exactly like the F7 button (or, when a player's bullet hits a non-player, uses the bullet owner as actor and the hit human as partner); it skips if no valid player-side actor exists.
 - Changes are read at plugin initialization; fully restart the game after adding or editing rule XML. The init log reports rule/phase/effect counts and errors, and the first hits log `bullet rule hit: ammo=... target=... phases=...`.

@@ -45,14 +45,15 @@ FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在
         priority="-1"
         damage="0"
         criticalChance="0"
-        armorPenetration="0">
+        armorPenetration="0"
+        range="7.62">
     <Effect type="ForceSurrender" time="0"/>
     <Effect type="Stun" time="0" duration="15000"/>
   </Ammo>
 </BulletEffectRules>
 ```
 
-这条规则把电击弹的基础伤害、暴击率和穿甲覆盖为零；命中后的第一阶段执行 `Force Surrender`，下一阶段执行 15000 毫秒（15 秒）的 `Stun`。`priority="-1"` 允许其它模组在自己的 equipment XML 中用默认优先级 0 的规则覆盖同一种弹药。
+这条规则把电击弹的基础伤害、暴击率和穿甲覆盖为零，并将射程限制为 7.62 米；命中后的第一阶段执行 `Force Surrender`，下一阶段执行 15000 毫秒（15 秒）的 `Stun`。`priority="-1"` 允许其它模组在自己的 equipment XML 中用默认优先级 0 的规则覆盖同一种弹药。
 
 `Ammo` 属性：
 
@@ -60,6 +61,7 @@ FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在
 - `enabled`：`1`（默认）或 `0`。
 - `priority`：默认 `0`；多个文件定义同一种弹药时高优先级生效，同优先级则扫描顺序靠后的文件生效。
 - `damage`、`criticalChance`、`armorPenetration`：三项都遵循同一规则：`0` 归零；`1` 或省略该属性则保持弹药模板原值、距离曲线和正常的 FHB 衰减；其它非负数值为绝对值覆盖，分别使用 `<Damage>`、`CriticalChancePercent`（百分比 0–100）和 `<ArmorPenetration>` 的数值尺度。覆盖在 FHB 全局子弹伤害倍率之后、表面衰减和护甲结算之前应用，所以覆盖为零后整个流程都保持为零。
+- `range`：可选，正数，表示从枪口起算的最大子弹飞行距离，单位为米。超过该距离的命中会被丢弃，包括 FHB 的穿透延伸和 FHB 跳弹后续射线。它是实际距离，不是 0/1 保持哨兵（`range="1"` 表示 1 米）；省略则保持游戏正常射程。
 
 `Effect` 属性：
 
@@ -71,6 +73,7 @@ FHB 可以让子弹命中人类时执行 F7 AI 面板的状态操作，并可在
 说明：
 
 - `ForceSurrender` 或 `ForceUnsurrender` 后面的独立阶段会先等 `m_isSurrendered` 达到要求、且原生投降命令序列全部执行完，再执行下一阶段。这保留了手动两次点击 F7 之间的间隔；`time="-1"` 表示明确要求把效果放在同一阶段、不等待。若希望同一次命中在眩晕后自动逮捕，再增加一个独立阶段：`<Effect type="ForceArrest" time="0"/>`。
+- FHB 的 `CmdQueueArrest` 钩子会在任何逮捕指令开始时清除被逮捕者的眩晕。因此普通逮捕操作、F7 Force Arrest 和 XML 的 `ForceArrest` 效果都可以中断正在进行的眩晕，不必等眩晕自然结束。
 - 阶段执行时要求目标人类仍然存活并仍在服务器人类列表中；死亡、被移除或指针被复用时会跳过。
 - 需要启用 FHB、`hook_damage=1`，且游戏处于运行状态（暂停和回放时不执行）。`Force Arrest` 复刻 F7 的目标选择：在服务器列表中寻找目标之后的第一名存活玩家，由原生命令建立逮捕/跟随关系。`Force VIP Reached` 对玩家阵营目标按 F7 按钮方式执行；玩家子弹命中非玩家时，用子弹所有者作为执行者、命中目标作为伙伴；找不到合法玩家执行者时跳过。
 - 规则只在插件初始化时读取；新增或修改 XML 后必须完全重启游戏。初始化日志会报告规则/阶段/效果数量与错误，前几次命中会输出 `bullet rule hit: ammo=... target=... phases=...`。

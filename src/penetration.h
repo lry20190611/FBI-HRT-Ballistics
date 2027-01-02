@@ -256,6 +256,8 @@ struct Shot {
     int humanRoll = -1; // -1: no opinion; 0: blocked; 1: the game pierced the first human
     bool passedHumanForSound = false; // earlier ray pass(es) of this shot went through a human body
     void* ammo = nullptr;
+    bool hasRangeLimit = false;
+    float rangeLimit = 0.0f; // maximum bullet travel from the muzzle, in meters
     void* tracerTemplate = nullptr; // source weapon's tracerTemplate resolved to a ParticleSystem_Template
     const char* tracerTemplateName = nullptr; // stable template name, saved in replay events instead of its pointer
     bool overpenSaved = false;
@@ -3186,6 +3188,31 @@ inline bool IsStunned(void* human)
     return until > now;
 }
 
+// An arrest order must be able to interrupt an existing stun: the game's high-priority status command otherwise sits
+// ahead of the arrest command until the full stun duration expires. CmdQueueArrest is used by the normal ActionArrest
+// order, the F7 Force Arrest button and FHB's ForceArrest effect. The bool argument is true when `this` is the
+// arrester and false when `this` is the person being arrested, so clear only the arrestee's stun.
+inline int QueueArrestPre(DK2ML_Regs* regs, void*)
+{
+    if (!Enabled()) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    void* self = dk2ml::Arg<void*>(regs, 0);
+    void* target = dk2ml::Arg<void*>(regs, 1);
+    const bool thisIsArrester = dk2ml::Arg<bool>(regs, 2);
+    void* arrestee = thisIsArrester ? target : self;
+    if (!arrestee || !IsStunned(arrestee) || !g::Human_stunnedUntil.Resolved()) {
+        return DK2ML_CALL_ORIGINAL;
+    }
+    g::Human_stunnedUntil(arrestee) = 0;
+    static std::atomic<long> logs{0};
+    if (g_api && logs.fetch_add(1) < 12) {
+        const char* name = g::TemplateName(arrestee);
+        g_api->Log("arrest interrupts stun: %s", name ? name : "?");
+    }
+    return DK2ML_CALL_ORIGINAL;
+}
+
 inline bool IsKnockedBackCommand(void* human)
 {
     if (!human || !g::HumanCmdKnockedBack.Resolved() || !g::Human_commandsQueue.Resolved() ||
@@ -5214,7 +5241,9 @@ inline void Apply(Trace& trace, int* count)
                             params.origin = g::Vec3{bPoint.x + bounced.x * 0.03f, bPoint.y + bounced.y * 0.03f,
                                                     bPoint.z + bounced.z * 0.03f};
                             params.unitDir = bounced;
-                            params.distance = 80.0f;
+                            params.distance = shot->hasRangeLimit
+                                ? std::max(0.0f, shot->rangeLimit - trace.out[index].distance - 0.03f)
+                                : 80.0f;
                             g::RaycastResult bounceHits[MAX_HITS];
                             int found = 0;
                             {
@@ -5354,7 +5383,9 @@ inline void Apply(Trace& trace, int* count)
                         params.origin = g::Vec3{point.x + bounced.x * 0.03f, point.y + bounced.y * 0.03f,
                                                 point.z + bounced.z * 0.03f};
                         params.unitDir = bounced;
-                        params.distance = 80.0f;
+                        params.distance = shot->hasRangeLimit
+                            ? std::max(0.0f, shot->rangeLimit - trace.out[index].distance - 0.03f)
+                            : 80.0f;
                         g::RaycastResult bounceHits[MAX_HITS];
                         int found = 0;
                         {
@@ -6146,6 +6177,13 @@ inline int FirePre(DK2ML_Regs* regs, void*)
         }
     }
     const char* ammoName = g::AmmoName(shot->ammo);
+    if (ammoName) {
+        const bulletfx::Rule* bulletRule = bulletfx::FindRule(ammoName);
+        if (bulletRule && bulletRule->hasRange) {
+            shot->hasRangeLimit = true;
+            shot->rangeLimit = bulletRule->range;
+        }
+    }
     shot->caliber = g_config->CaliberForAmmo(ammoName);
     if (g_seenFire.fetch_add(1) == 0) {
         g_api->Log("first Firearm::Fire seen: ammo=%s -> caliber=%s", ammoName ? ammoName : "<none>",
@@ -6226,6 +6264,17 @@ inline int RayPre(DK2ML_Regs* regs, void*)
         shot->direction = params->unitDir;
         shot->ignore = params->ignoreEntity;
         shot->primaryRay = true;
+    }
+    if (shot->hasRangeLimit && shot->rangeLimit > 0.0f && params->distance > shot->rangeLimit) {
+        // Raycast params are the game's stack object. Shortening its distance makes the native bullet trace stop at the
+        // configured range too; trace.params below copies the capped distance for FHB's penetration extension and the
+        // FHB ricochet code uses the remaining range. Only queries at this shot's muzzle reach this point.
+        const_cast<g::RaycastParams*>(params)->distance = shot->rangeLimit;
+        static std::atomic<long> rangeLogs{0};
+        if (g_api && rangeLogs.fetch_add(1) < 12) {
+            const char* ammo = shot->ammo ? g::AmmoName(shot->ammo) : nullptr;
+            g_api->Log("bullet range cap: ammo=%s range=%.2f m", ammo ? ammo : "?", shot->rangeLimit);
+        }
     }
 
     const long rays = g_rayCount.fetch_add(1) + 1;

@@ -24,6 +24,10 @@
   armorPenetration  Optional. 0 zeroes armor penetration. 1 or omitted keeps the ammo template's armor penetration
                     and its distance curve. Any other non-negative value overrides it with that absolute value, using
                     the same scale as ArmorPenetration.
+  range             Optional positive maximum bullet travel distance in meters, measured from the shot origin. The
+                    value is a real distance, not the 0/1 keep sentinel used by the three stat overrides: range="1"
+                    means one meter. Omit range to keep the game's normal range. Hits beyond the cap are discarded,
+                    including FHB penetration extensions and FHB ricochet follow-up rays.
                     These overrides are applied after FHB's global bullet-damage multiplier and before surface
                     attenuation and armor resolution. When an override is 1 or omitted, the ammo template value is
                     left untouched, so its distance attenuation and all normal FHB attenuation still apply. A zero
@@ -72,7 +76,9 @@
   ForceArrest       Call Human_Server::CmdQueueArrest(hitTarget, firstLivingPlayerAfterTarget, false), selecting
                     the player the same way as F7 Force Arrest. The native command sets the surrendered, arrested and
                     controllable flags, sets FOG_FULL, stops AI activity and establishes the follow relationship.
-                    It can be used while the target is surrendered or stunned.
+                    FHB clears the arrestee's stun when any Human_Server::CmdQueueArrest order starts, so a normal
+                    arrest order, F7 Force Arrest and this effect can interrupt a stun instead of waiting for it to
+                    expire.
                     To arrest automatically after the hit, add this line inside the Ammo element:
                     <Effect type="ForceArrest" time="0"/>
 
@@ -87,9 +93,9 @@
 
   Active example
   ==============
-  This rule sets HRT_NeedlePrick_Taser damage, criticalChance and armorPenetration to zero. On hit it runs
-  ForceSurrender, waits for the surrender command sequence to finish, then runs Stun for 15 seconds. Add
-  ForceArrest yourself if automatic arrest is wanted.
+  This rule sets HRT_NeedlePrick_Taser damage, criticalChance and armorPenetration to zero and caps its range at
+  7.62 meters. On hit it runs ForceSurrender, waits for the surrender command sequence to finish, then runs Stun for
+  15 seconds. Add ForceArrest yourself if automatic arrest is wanted.
 -->
 <BulletEffectRules>
   <Ammo name="HRT_NeedlePrick_Taser"
@@ -97,7 +103,8 @@
         enabled="1"
         damage="0"
         criticalChance="0"
-        armorPenetration="0">
+        armorPenetration="0"
+        range="7.62">
     <Effect type="ForceSurrender" time="0"/>
     <Effect type="Stun" time="0" duration="15000"/>
     <!-- To auto-arrest after the stun, uncomment the next line:

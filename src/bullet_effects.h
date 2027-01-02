@@ -17,6 +17,7 @@
 //   damage             0 = zero damage; 1 or omitted = keep the ammo template value; other values = absolute override
 //   criticalChance     percent, same scale as CriticalChancePercent
 //   armorPenetration   same scale as ArmorPenetration
+//   range              positive maximum bullet travel distance in meters; omitted = keep the game's normal range
 // For all three overrides: 0 zeroes the stat, 1 or omission keeps the ammo template value (including its distance
 // curve and later FHB attenuation), and any other non-negative value is an absolute constant override.
 //
@@ -105,6 +106,8 @@ struct Rule {
     float criticalChance = 0.0f;
     bool hasArmorPenetration = false;
     float armorPenetration = 0.0f;
+    bool hasRange = false;
+    float range = 0.0f;
     std::vector<EffectPhase> phases;
 };
 
@@ -646,6 +649,15 @@ inline ParsedDocument ParseDocument(const std::string& text, const std::string& 
             rule.hasArmorPenetration = false;
             rule.armorPenetration = 0.0f;
         }
+        if (const detail::Attribute* rangeAttr = detail::FindAttribute(node, "range")) {
+            double parsed = 0.0;
+            if (!detail::ParseDouble(rangeAttr->value, parsed) || parsed <= 0.0 || parsed > 1.0e6) {
+                error(node.position, "Ammo " + rule.ammo + " has an invalid range (expected a positive number of meters)");
+            } else {
+                rule.range = static_cast<float>(parsed);
+                rule.hasRange = true;
+            }
+        }
 
         bool havePhase = false;
         uint64_t previousDelay = 0;
@@ -739,7 +751,8 @@ inline ParsedDocument ParseDocument(const std::string& text, const std::string& 
             ++validEffects;
         }
 
-        if (validEffects == 0 && !rule.hasDamage && !rule.hasCriticalChance && !rule.hasArmorPenetration) {
+        if (validEffects == 0 && !rule.hasDamage && !rule.hasCriticalChance && !rule.hasArmorPenetration &&
+            !rule.hasRange) {
             error(node.position, "Ammo " + rule.ammo + " has no valid effects and no stat overrides");
             continue;
         }
@@ -752,7 +765,8 @@ inline bool SameDefinition(const Rule& a, const Rule& b)
 {
     if (a.hasDamage != b.hasDamage || a.damage != b.damage || a.hasCriticalChance != b.hasCriticalChance ||
         a.criticalChance != b.criticalChance || a.hasArmorPenetration != b.hasArmorPenetration ||
-        a.armorPenetration != b.armorPenetration || a.phases.size() != b.phases.size()) {
+        a.armorPenetration != b.armorPenetration || a.hasRange != b.hasRange || a.range != b.range ||
+        a.phases.size() != b.phases.size()) {
         return false;
     }
     for (size_t i = 0; i < a.phases.size(); ++i) {

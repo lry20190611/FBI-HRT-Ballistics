@@ -54,11 +54,12 @@ hit, and override that ammo's base damage, criticalChance and armorPenetration f
 ignores the custom root.
 
 The bundled equipment\bullet_effects_fhb.xml example sets HRT_NeedlePrick_Taser damage/criticalChance/armorPenetration
-to zero, runs ForceSurrender on the hit and then Stun for 15000 ms on the next phase. Its priority -1 lets another
+to zero, caps its range at 7.62 m, runs ForceSurrender on the hit and then Stun for 15000 ms on the next phase. Its priority -1 lets another
 mod override the same ammo with a normal priority 0 rule.
 
 For damage, criticalChance and armorPenetration, 0 zeroes the stat while 1 or omission keeps the ammo template's
 value, distance curve and normal FHB attenuation. Any other non-negative value remains an absolute override.
+The optional positive range attribute limits bullet travel in meters and also discards hits beyond it.
 
 Supported effect types: Pin, Suppress, Clear Suppression, Stun, Burn, Knockback Right, Knockback Down,
 Force Surrender, Force Unsurrender, Force VIP Reached and Force Arrest. All time and duration values are in
@@ -67,7 +68,8 @@ following game frame, and a positive time is a delay in milliseconds after the p
 defaults to 1000 and 3000 ms. A separate phase after ForceSurrender/ForceUnsurrender waits for the native surrender
 command to finish before the next phase runs; time="-1" is truly simultaneous, and another separate ForceArrest phase
 auto-arrests after the stun. Higher-priority rules win for
-the same ammo. Changes require a full game restart. Full syntax and notes: README.md / README.zh-CN.md.
+the same ammo. An arrest order clears the arrestee's stun in FHB, so normal arrest, F7 Force Arrest and ForceArrest
+can interrupt an active stun. Changes require a full game restart. Full syntax and notes: README.md / README.zh-CN.md.
 
 
 

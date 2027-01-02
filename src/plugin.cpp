@@ -1507,6 +1507,16 @@ DK2ML_EXPORT int DK2ML_PluginInit(const DK2ML_API* api, const DK2ML_PluginInfo* 
         }
     }
     }
+    bool arrestHookReady = false;
+    if (g::CmdQueueArrest.Resolved()) {
+        arrestHookReady = dk2ml::Hook(api, g::CmdQueueArrest, pen::QueueArrestPre);
+        if (!arrestHookReady) {
+            api->Log("could not hook Human_Server::CmdQueueArrest; arrest will not interrupt stun");
+        }
+    } else {
+        api->Log("arrest during stun unavailable: Human_Server::CmdQueueArrest is missing in this game build");
+    }
+    api->Log("arrest during stun: %s", arrestHookReady ? "on" : "off");
     if (hooks && g::EmitAudible.Resolved() &&
         !dk2ml::Hook(api, g::EmitAudible, pen::DoorSoundPre, pen::DoorSoundPost)) {
         api->Log("could not hook AI::EmitAudible; door ambushes are unavailable");
